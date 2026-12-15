@@ -59,6 +59,7 @@ import {
 } from './client/firebaseService';
 import { GameArena, type MatchOverPayload } from './components/GameArena';
 import { ArmoryPanel } from './components/ArmoryPanel';
+import { StorePanel } from './components/StorePanel';
 import { RankedPanel } from './components/RankedPanel';
 import { ClansPanel } from './components/ClansPanel';
 import { ControlsEditor } from './components/ControlsEditor';
@@ -69,7 +70,7 @@ import { WeaponPreview3D } from './components/WeaponPreview3D';
 import { audioFX } from './client/audio';
 import { useDeviceProfile } from './client/deviceInfo';
 
-type Tab = 'play' | 'profile' | 'armory' | 'ranked' | 'clans' | 'controls';
+type Tab = 'play' | 'profile' | 'armory' | 'store' | 'ranked' | 'clans' | 'controls';
 
 const SHOWCASE_WEAPONS: WeaponId[] = [
   'ak47',
@@ -521,7 +522,8 @@ function MainApp() {
             {[
               { id: 'play', label: 'Servidores' },
               { id: 'profile', label: 'Perfil' },
-              { id: 'armory', label: 'Armería' },
+              { id: 'armory', label: 'Equipamiento' },
+              { id: 'store', label: 'Tienda' },
               { id: 'ranked', label: 'Competitivo' },
               { id: 'clans', label: 'Clanes' },
               { id: 'controls', label: 'Controles' },
@@ -971,7 +973,11 @@ function MainApp() {
         )}
 
         {tab === 'armory' && (
-          <ArmoryPanel
+          <ArmoryPanel profile={profile} onEquipSkin={handleEquipSkin} />
+        )}
+
+        {tab === 'store' && (
+          <StorePanel
             profile={profile}
             onEquipSkin={handleEquipSkin}
             onBuySkin={handleBuySkin}

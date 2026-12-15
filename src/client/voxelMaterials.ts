@@ -668,23 +668,17 @@ export function getSkinMaterial(skin: WeaponSkin, slotType: 'primary' | 'seconda
     });
   }
 
+  const rarityCoat = skin.rarity === 'Secreto' ? 1 : skin.rarity === 'Legendario' ? 0.92 : skin.rarity === 'Épico' ? 0.72 : skin.rarity === 'Raro' ? 0.48 : 0.3;
   const mat = new THREE.MeshPhysicalMaterial({
     color: map ? 0xffffff : baseHex,
     map: map ?? null,
     metalness: slotType === 'accent' ? Math.min(0.95, skin.metalness + 0.1) : skin.metalness,
     roughness: skin.roughness,
-    clearcoat:
-      skin.pattern === 'fade' ||
-      skin.pattern === 'gold' ||
-      skin.pattern === 'neon' ||
-      skin.pattern === 'printstream' ||
-      skin.pattern === 'tiger_tooth' ||
-      skin.pattern === 'marble_fade' ||
-      skin.pattern === 'lore' ||
-      skin.pattern === 'cyrex'
-        ? 0.9
-        : 0.3,
-    clearcoatRoughness: 0.14,
+    clearcoat: Math.max(rarityCoat, 0.3),
+    clearcoatRoughness: skin.rarity === 'Secreto' ? 0.045 : skin.rarity === 'Legendario' ? 0.07 : 0.14,
+    iridescence: skin.rarity === 'Secreto' ? 0.55 : skin.rarity === 'Legendario' ? 0.24 : 0,
+    iridescenceIOR: 1.28,
+    iridescenceThicknessRange: [110, 520],
     emissive: skin.emissive && slotType !== 'secondary' ? new THREE.Color(skin.emissive) : new THREE.Color(0x000000),
     emissiveIntensity: skin.emissive ? 0.55 : 0,
   });

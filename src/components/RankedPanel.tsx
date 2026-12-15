@@ -62,9 +62,36 @@ export function RankedPanel({
     : 100;
 
   const kdRatio = profile.deaths > 0 ? (profile.kills / profile.deaths).toFixed(2) : profile.kills.toFixed(2);
+  const weaponTop = Object.values(WEAPONS)
+    .filter((weapon) => weapon.damage > 0 && ['Rifle', 'Subfusil', 'Escopeta', 'Pistola', 'Francotirador'].includes(weapon.category))
+    .sort((a, b) => (b.damage * b.headshotMult) - (a.damage * a.headshotMult))
+    .slice(0, 5);
 
   return (
     <div className="space-y-8">
+      <div className="bg-[#121721] border border-white/10 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 className="text-lg font-display font-bold text-white">Top de armas</h3>
+            <p className="text-[11px] text-slate-400">Clasificación por daño máximo teórico de las estadísticas internas del juego.</p>
+          </div>
+          <Target className="w-5 h-5 text-amber-400" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          {weaponTop.map((weapon, index) => (
+            <div key={weapon.id} className="p-3 rounded-lg bg-[#0B0E14] border border-white/10">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[10px] font-bold ${index === 0 ? 'text-amber-400' : 'text-slate-500'}`}>#{index + 1}</span>
+                <span className="text-[9px] text-slate-500">{weapon.category}</span>
+              </div>
+              <div className="text-sm font-display font-bold text-white mt-2 truncate">{weapon.name}</div>
+              <div className="text-xs text-slate-400 mt-1">Daño base: <span className="text-white font-semibold">{weapon.damage}</span></div>
+              <div className="text-xs text-slate-400">Headshot: <span className="text-amber-300 font-semibold">{(weapon.damage * weapon.headshotMult).toFixed(0)}</span></div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Current Rank & Season Progression */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 bg-[#121721] border border-white/10 rounded-xl p-6 flex flex-col justify-between">

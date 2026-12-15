@@ -80,13 +80,13 @@ function buildArticulatedHand(
     addBox(handGroup, 0.104, 0.098, 0.28, 0.052 * sign, -0.03, 0.22, matSleeve, 0.18, -0.24 * sign, 0);
   } else if (pose === 'support') {
     // Left support hand cupping handguard / barrel shroud
-    addBox(handGroup, 0.086, 0.068, 0.11, 0, 0, 0, matGlove, 0.08, 0.32, 0);
-    addBox(handGroup, 0.09, 0.022, 0.046, 0, 0.032, -0.02, matGloveAcc, 0.08, 0.32, 0);
-    addBox(handGroup, 0.028, 0.032, 0.064, 0.046, 0.028, -0.015, matGloveSec, 0.1, -0.22, 0);
-    addBox(handGroup, 0.07, 0.026, 0.038, -0.015, -0.028, -0.038, matGloveSec, 0.2, 0.32, 0);
-    addBox(handGroup, 0.092, 0.08, 0.036, -0.028, -0.006, 0.068, matGloveAcc, 0.15, 0.42, 0);
-    addBox(handGroup, 0.084, 0.074, 0.032, -0.038, -0.008, 0.09, matSkin, 0.15, 0.42, 0);
-    addBox(handGroup, 0.104, 0.098, 0.3, -0.11, -0.025, 0.21, matSleeve, 0.2, 0.48, 0);
+    addBox(handGroup, 0.086, 0.068, 0.11, 0, 0, 0, matGlove, 0.04, 0.12, 0);
+    addBox(handGroup, 0.09, 0.022, 0.046, 0, 0.032, -0.02, matGloveAcc, 0.04, 0.12, 0);
+    addBox(handGroup, 0.028, 0.032, 0.064, 0.046, 0.028, -0.015, matGloveSec, 0.08, -0.1, 0);
+    addBox(handGroup, 0.07, 0.026, 0.038, -0.015, -0.028, -0.038, matGloveSec, 0.12, 0.12, 0);
+    addBox(handGroup, 0.092, 0.08, 0.036, -0.028, -0.006, 0.068, matGloveAcc, 0.10, 0.16, 0);
+    addBox(handGroup, 0.084, 0.074, 0.032, -0.038, -0.008, 0.09, matSkin, 0.10, 0.16, 0);
+    addBox(handGroup, 0.104, 0.098, 0.3, -0.11, -0.025, 0.21, matSleeve, 0.12, 0.18, 0);
   } else {
     // Open tactical off-hand visible on left side for knives/grenades
     addBox(handGroup, 0.088, 0.062, 0.11, 0, 0, 0, matGlove, -0.1, 0.36, -0.18);

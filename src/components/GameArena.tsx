@@ -1802,7 +1802,7 @@ export function GameArena({
         const bob = moving && g.grounded ? Math.sin(now * 0.012) * 0.014 : Math.sin(now * 0.002) * 0.003;
         const kickBack = Math.min(0.12, g.recoilPitch * 0.9);
         const reloadDip = g.reloadingUntil > now ? -0.18 * Math.sin(((g.reloadingUntil - now) / 1000) * Math.PI) : 0;
-        const inspectSpin = g.inspectUntil > now ? Math.sin(((g.inspectUntil - now) / 1400) * Math.PI) * 0.72 : 0;
+        const inspectSpin = g.inspectUntil > now ? Math.sin(((g.inspectUntil - now) / 1400) * Math.PI) * 0.22 : 0;
         const slashProgress = g.meleeSwingUntil > now ? Math.sin(((g.meleeSwingUntil - now) / 260) * Math.PI) : 0;
         vmRoot.position.set(
           (moving ? Math.cos(now * 0.006) * 0.008 : 0) - slashProgress * 0.14,
@@ -1810,9 +1810,9 @@ export function GameArena({
           kickBack - slashProgress * 0.12
         );
         vmRoot.rotation.set(
-          g.recoilPitch * 1.4 - slashProgress * 0.55,
-          inspectSpin + slashProgress * 0.65,
-          inspectSpin * 0.4 + slashProgress * 0.35
+          g.recoilPitch * 0.9 - slashProgress * 0.28,
+          inspectSpin + slashProgress * 0.22,
+          inspectSpin * 0.18 + slashProgress * 0.12
         );
       }
 

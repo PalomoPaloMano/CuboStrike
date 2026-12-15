@@ -1,0 +1,36 @@
+name: Validate and package CuboStrike
+
+on:
+  push:
+    branches:
+      - social-clans-rewards-2026
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+      - name: Build application
+        run: npm run build
+      - name: Package complete source ZIP
+        run: git archive --format=zip --output=CuboStrike-social-clans-rewards.zip HEAD
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuboStrike-social-clans-rewards
+          path: CuboStrike-social-clans-rewards.zip
+          if-no-files-found: error
+          retention-days: 7
