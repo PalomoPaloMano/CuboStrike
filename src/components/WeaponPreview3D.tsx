@@ -23,7 +23,6 @@ const isSoftwareGl = (() => {
 export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const weaponGroupRef = useRef<THREE.Group | null>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -46,7 +45,6 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    sceneRef.current = scene;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -54,7 +52,7 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
     pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 50);
-    camera.position.set(0.65, 0.28, 0.85);
+    camera.position.set(0.68, 0.28, 0.88);
     camera.lookAt(0, 0, 0);
 
     const key = new THREE.DirectionalLight(0xfff3d6, 2.2);
@@ -67,7 +65,6 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
 
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.8));
 
-    // Pedestal ring
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.45, 0.5, 0.04, 24),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
@@ -81,17 +78,21 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
 
     let dragging = false;
     let lastX = 0;
-    let userYaw = 0.4;
-    let userPitch = 0.05;
+    let lastY = 0;
+    let userYaw = 0.55;
+    let userPitch = 0.06;
 
     const onDown = (e: PointerEvent) => {
       dragging = true;
       lastX = e.clientX;
+      lastY = e.clientY;
     };
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
       userYaw += (e.clientX - lastX) * 0.012;
+      userPitch = Math.max(-0.7, Math.min(0.7, userPitch + (e.clientY - lastY) * 0.009));
       lastX = e.clientX;
+      lastY = e.clientY;
     };
     const onUp = () => {
       dragging = false;
@@ -168,7 +169,23 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
       holder.remove(holder.children[0]);
     }
     const mesh = buildWeaponMesh(weaponId, skinId);
-    const scale = weaponId === 'awp' ? 0.92 : weaponId === 'knife' ? 1.75 : weaponId === 'deagle' || weaponId === 'usp' || weaponId === 'glock' ? 1.55 : 1.15;
+    const scale =
+      weaponId === 'awp' || weaponId === 'scout' || weaponId === 'scar20' || weaponId === 'm249' || weaponId === 'negev'
+        ? 0.85
+        : weaponId === 'knife' || weaponId === 'butterfly' || weaponId === 'm9bayonet' || weaponId === 'talon'
+        ? 1.75
+        : weaponId === 'gloves'
+        ? 1.35
+        : weaponId === 'deagle' ||
+          weaponId === 'usp' ||
+          weaponId === 'glock' ||
+          weaponId === 'dualies' ||
+          weaponId === 'cz75' ||
+          weaponId === 'fiveseven' ||
+          weaponId === 'mac10' ||
+          weaponId === 'mp7'
+        ? 1.48
+        : 1.12;
     mesh.scale.setScalar(scale);
     holder.add(mesh);
   }, [weaponId, skinId]);

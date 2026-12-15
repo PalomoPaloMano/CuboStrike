@@ -2,7 +2,7 @@
   "entities": {
     "PlayerProfile": {
       "title": "PlayerProfile",
-      "description": "Public competitive profile, rank, stats, skins inventory, and clan membership for a CuboStrike player (strictly non-PII).",
+      "description": "Public competitive profile, rank, stats, expanded skins inventory, avatar, creator badge, moderation state, and clan membership for a CuboStrike player (strictly non-PII).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -19,6 +19,10 @@
         "defuses": { "type": "number" },
         "clanId": { "type": "string", "maxLength": 64 },
         "clanTag": { "type": "string", "maxLength": 6 },
+        "avatarUrl": { "type": "string", "maxLength": 48000 },
+        "role": { "type": "string", "enum": ["player", "creator"] },
+        "banned": { "type": "boolean" },
+        "banReason": { "type": "string", "maxLength": 200 },
         "equippedSkins": { "type": "object" },
         "ownedSkins": { "type": "array" },
         "claimedRewards": { "type": "array" },
@@ -27,6 +31,19 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "username", "mmr", "xp", "coins", "wins", "losses", "kills", "deaths", "headshots", "plants", "defuses", "equippedSkins", "ownedSkins", "claimedRewards", "dailyMissions", "createdAt", "updatedAt"]
+    },
+    "BanRecord": {
+      "title": "BanRecord",
+      "description": "Moderation ban record issued by the game Creator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bannedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "reason", "bannedBy", "bannedAt"]
     },
     "Clan": {
       "title": "Clan",
@@ -96,7 +113,11 @@
   "firestore": {
     "/players/{playerId}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },
-      "description": "Competitive player profiles, stats, owned skins, and equipped loadouts."
+      "description": "Competitive player profiles, stats, avatars, creator badge, owned skins, and equipped loadouts."
+    },
+    "/bans/{targetId}": {
+      "schema": { "$ref": "#/entities/BanRecord" },
+      "description": "Moderation bans managed exclusively by the verified Creator."
     },
     "/clans/{clanId}": {
       "schema": { "$ref": "#/entities/Clan" },

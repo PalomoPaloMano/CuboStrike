@@ -203,7 +203,9 @@ export class VoiceChatManager {
     try {
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);
-      this.ws.send(JSON.stringify({ type: 'rtc:offer', targetId: peerId, payload: offer }));
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'rtc:offer', targetId: peerId, payload: offer }));
+      }
     } catch {
       // Peer negotiation skipped
     }
@@ -216,7 +218,9 @@ export class VoiceChatManager {
         await pc.setRemoteDescription(new RTCSessionDescription(payload as RTCSessionDescriptionInit));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        this.ws?.send(JSON.stringify({ type: 'rtc:answer', targetId: fromId, payload: answer }));
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({ type: 'rtc:answer', targetId: fromId, payload: answer }));
+        }
       } else if (type === 'rtc:answer') {
         await pc.setRemoteDescription(new RTCSessionDescription(payload as RTCSessionDescriptionInit));
       } else if (type === 'rtc:ice' && payload) {

@@ -90,7 +90,9 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
   }
 
   const handleCreateClan = async () => {
-    if (!newName.trim() || newTag.trim().length < 2) {
+    const cleanName = newName.trim();
+    const cleanTag = newTag.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanName.length < 3 || cleanTag.length < 2 || cleanTag.length > 5) {
       setErrMsg('Ingresa un nombre (min 3 letras) y un TAG de 2 a 5 caracteres alfanuméricos.');
       return;
     }
@@ -98,9 +100,9 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
     setErrMsg(null);
     try {
       const created = await createClan(profile, {
-        name: newName,
-        tag: newTag,
-        description: newDesc || 'Clan competitivo de CuboStrike',
+        name: cleanName,
+        tag: cleanTag,
+        description: newDesc.trim() || 'Clan competitivo de CuboStrike',
         color: newColor,
         emblem: newEmblem,
       });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -14,21 +14,50 @@ import {
   Settings,
   Bomb,
   Trophy,
+  Sliders,
+  Users,
+  MessageSquare,
+  Monitor,
+  Smartphone,
+  Tablet,
+  RotateCw,
+  Repeat,
+  X,
 } from 'lucide-react';
 import {
+  GUN_GAME_ORDER,
   MAPS,
   WEAPONS,
+  STARTING_MATCH_MONEY,
   getRankForMmr,
   type GameMode,
   type MapId,
   type Team,
   type WeaponId,
 } from '../shared/gameData';
+import {
+  formatKeyCode,
+  type ControlsSettings,
+  type MobileControlId,
+} from '../client/controlsConfig';
+import { shouldShowMobileHud, useDeviceProfile } from '../client/deviceInfo';
 import { getBlockMaterial, createSiteDecalTexture } from '../client/voxelMaterials';
-import { buildPlayerRig, buildWeaponMesh, type PlayerAvatarRig } from '../client/voxelModels';
+import {
+  buildC4BombMesh,
+  buildPlayerRig,
+  buildThrownGrenadeMesh,
+  buildWeaponMesh,
+  type PlayerAvatarRig,
+} from '../client/voxelModels';
 import { audioFX } from '../client/audio';
 import { VoiceChatManager } from '../client/voiceChat';
-import type { PlayerProfile } from '../client/firebaseService';
+import {
+  getAuthIdToken,
+  isCreatorProfile,
+  type PlayerProfile,
+} from '../client/firebaseService';
+import { ControlsEditor } from './ControlsEditor';
+import { CreatorBadge } from './PlayerAvatar';
 
 export interface MatchOverPayload {
   winnerTeam: Team;
@@ -53,6 +82,8 @@ interface GameArenaProps {
   password?: string;
   preferredTeam?: Team;
   profile: PlayerProfile;
+  controlsSettings: ControlsSettings;
+  onUpdateControls: (next: ControlsSettings) => void;
   onMatchOver: (payload: MatchOverPayload) => void;
   onExit: () => void;
 }
@@ -64,6 +95,7 @@ interface RemotePlayerSnapshot {
   mmr: number;
   team: Team;
   isBot: boolean;
+  isCreator?: boolean;
   alive: boolean;
   hp: number;
   armor: number;
@@ -89,8 +121,10 @@ interface KillFeedEntry {
   id: string;
   attackerName: string;
   attackerTeam: Team;
+  attackerIsCreator?: boolean;
   victimName: string;
   victimTeam: Team;
+  victimIsCreator?: boolean;
   weaponId: WeaponId;
   headshot: boolean;
 }
@@ -98,6 +132,7 @@ interface KillFeedEntry {
 interface ChatMsg {
   id: string;
   senderName: string;
+  senderIsCreator?: boolean;
   team: Team;
   scope: 'all' | 'team';
   text: string;
@@ -114,7 +149,6 @@ const isSoftwareGl = (() => {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 })();
 
-// Pre-allocated math helpers outside render loop
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -125,6 +159,8 @@ export function GameArena({
   password,
   preferredTeam,
   profile,
+  controlsSettings,
+  onUpdateControls,
   onMatchOver,
   onExit,
 }: GameArenaProps) {
@@ -135,8 +171,10 @@ export function GameArena({
   const [joinError, setJoinError] = useState<string | null>(null);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [showBuyMenu, setShowBuyMenu] = useState(false);
+  const [buyTab, setBuyTab] = useState<'rifles' | 'smg' | 'pistols' | 'utility'>('rifles');
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showControlsEditor, setShowControlsEditor] = useState(false);
   const [showChatInput, setShowChatInput] = useState(false);
   const [chatText, setChatText] = useState('');
   const [chatScope, setChatScope] = useState<'all' | 'team'>('all');
@@ -150,13 +188,15 @@ export function GameArena({
   const [hp, setHp] = useState(100);
   const [armor, setArmor] = useState(0);
   const [helmet, setHelmet] = useState(false);
-  const [money, setMoney] = useState(800);
+  const [money, setMoney] = useState(STARTING_MATCH_MONEY);
   const [alive, setAlive] = useState(true);
   const [activeWeapon, setActiveWeapon] = useState<WeaponId>('usp');
   const [ownedWeapons, setOwnedWeapons] = useState<WeaponId[]>(['usp', 'knife']);
   const [ammoInMag, setAmmoInMag] = useState(12);
   const [ammoReserve, setAmmoReserve] = useState(36);
   const [reloading, setReloading] = useState(false);
+  const [reloadProgress, setReloadProgress] = useState(0);
+  const [gunGameLevel, setGunGameLevel] = useState(0);
   const [roundCT, setRoundCT] = useState(0);
   const [roundT, setRoundT] = useState(0);
   const [phase, setPhase] = useState<string>('live');
@@ -169,24 +209,73 @@ export function GameArena({
   const [pingMs, setPingMs] = useState(24);
   const [hitMarker, setHitMarker] = useState<'none' | 'body' | 'head'>('none');
   const [damageFlash, setDamageFlash] = useState(false);
+  const [damageDirDeg, setDamageDirDeg] = useState<number | null>(null);
+  const [killCallout, setKillCallout] = useState<{ text: string; head: boolean } | null>(null);
+  const [flashBlindOpacity, setFlashBlindOpacity] = useState(0);
   const [killFeed, setKillFeed] = useState<KillFeedEntry[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMsg[]>([]);
   const [playersList, setPlayersList] = useState<RemotePlayerSnapshot[]>([]);
   const [objectiveHint, setObjectiveHint] = useState<string | null>(null);
+  const [creatorAnnouncement, setCreatorAnnouncement] = useState<string | null>(null);
+  const [dismissPortraitHint, setDismissPortraitHint] = useState(false);
 
   // Voice & Settings state
   const [micStatus, setMicStatus] = useState<'off' | 'connecting' | 'ready' | 'denied'>('off');
   const [pttMode, setPttMode] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
-  const [sensitivity, setSensitivity] = useState(1.0);
-  const [crosshairColor, setCrosshairColor] = useState('#22D3EE');
+
+  // Touch joystick visual state
+  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+  const [touchCrouchActive, setTouchCrouchActive] = useState(false);
 
   // Mutable refs for 60fps loop access
   const wsRef = useRef<WebSocket | null>(null);
   const voiceRef = useRef<VoiceChatManager | null>(null);
-  const sensitivityRef = useRef(sensitivity);
-  sensitivityRef.current = sensitivity;
+  const controlsRef = useRef(controlsSettings);
+  controlsRef.current = controlsSettings;
+  const onMatchOverRef = useRef(onMatchOver);
+  onMatchOverRef.current = onMatchOver;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+
+  const hitTimerRef = useRef<number | null>(null);
+  const dmgTimerRef = useRef<number | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const creatorTimerRef = useRef<number | null>(null);
+  const calloutTimerRef = useRef<number | null>(null);
+  const killStreakRef = useRef(0);
+
+  const device = useDeviceProfile();
+  const deviceRef = useRef(device);
+  deviceRef.current = device;
+
+  const showMobileHud = shouldShowMobileHud(controlsSettings.mobileMode, device);
+  const showMobileHudRef = useRef(showMobileHud);
+  showMobileHudRef.current = showMobileHud;
+
+  const touchStateRef = useRef({
+    joyTouchId: null as number | null,
+    joyOriginX: 0,
+    joyOriginY: 0,
+    moveFwd: 0,
+    moveStrafe: 0,
+    lookTouchId: null as number | null,
+    lookLastX: 0,
+    lookLastY: 0,
+    firing: false,
+    jumpRequested: false,
+    crouching: false,
+  });
+
+  const safeSend = useCallback((payload: unknown) => {
+    const sock = wsRef.current;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }, []);
 
   const gameRef = useRef({
     myId: '',
@@ -211,30 +300,50 @@ export function GameArena({
     lastShotAt: 0,
     recoilPitch: 0,
     inspectUntil: 0,
+    meleeSwingUntil: 0,
     scoped: false,
     spreadAccum: 0,
     mouseDown: false,
     keys: {} as Record<string, boolean>,
     remotePlayers: new Map<string, RemotePlayerSnapshot>(),
-    bomb: { status: 'none' as 'none' | 'planted' | 'defused' | 'exploded', x: 0, y: 0, z: 0, site: 'A' as 'A' | 'B', explodeAt: 0 },
-    grenades: [] as Array<{ id: string; x: number; y: number; z: number }>,
+    bomb: {
+      status: 'none' as 'none' | 'planted' | 'defused' | 'exploded',
+      x: 0,
+      y: 0,
+      z: 0,
+      site: 'A' as 'A' | 'B',
+      explodeAt: 0,
+    },
+    grenades: [] as Array<{ id: string; kind: 'he' | 'smoke' | 'flash'; x: number; y: number; z: number }>,
+    smokes: [] as Array<{ id: string; x: number; y: number; z: number; radius: number; expiresAt: number }>,
+    flashLevel: 0,
     lastFootstepAt: 0,
     lastBombBeepAt: 0,
     defusingHeld: false,
     showBuyMenu: false,
     showChatInput: false,
     showSettings: false,
+    showControlsEditor: false,
+    pendingSpawnSnap: false,
+    triggerShotFn: null as (() => void) | null,
+    triggerReloadFn: null as (() => void) | null,
   });
 
-  // Sync modal flags to ref
   useEffect(() => {
     gameRef.current.showBuyMenu = showBuyMenu;
     gameRef.current.showChatInput = showChatInput;
     gameRef.current.showSettings = showSettings;
-    if (showBuyMenu || showChatInput || showSettings) {
+    gameRef.current.showControlsEditor = showControlsEditor;
+    if (showBuyMenu || showChatInput || showSettings || showControlsEditor) {
+      gameRef.current.keys = {};
+      gameRef.current.mouseDown = false;
+      touchStateRef.current.firing = false;
+      touchStateRef.current.moveFwd = 0;
+      touchStateRef.current.moveStrafe = 0;
+      setJoyKnob({ x: 0, y: 0 });
       if (document.pointerLockElement) document.exitPointerLock();
     }
-  }, [showBuyMenu, showChatInput, showSettings]);
+  }, [showBuyMenu, showChatInput, showSettings, showControlsEditor]);
 
   const initWeaponAmmo = useCallback((wId: WeaponId) => {
     const def = WEAPONS[wId];
@@ -259,20 +368,24 @@ export function GameArena({
     [initWeaponAmmo]
   );
 
-  const buyItem = useCallback((item: string) => {
-    wsRef.current?.send(JSON.stringify({ type: 'buy', item }));
-    audioFX.playUiTick(960);
-  }, []);
+  const buyItem = useCallback(
+    (item: string) => {
+      if (safeSend({ type: 'buy', item })) {
+        audioFX.playUiTick(960);
+      }
+    },
+    [safeSend]
+  );
 
   const sendChat = useCallback(() => {
     if (!chatText.trim()) {
       setShowChatInput(false);
       return;
     }
-    wsRef.current?.send(JSON.stringify({ type: 'chat:send', text: chatText.trim(), scope: chatScope }));
+    safeSend({ type: 'chat:send', text: chatText.trim(), scope: chatScope });
     setChatText('');
     setShowChatInput(false);
-  }, [chatText, chatScope]);
+  }, [chatText, chatScope, safeSend]);
 
   const toggleVoice = useCallback(async () => {
     const vc = voiceRef.current;
@@ -295,20 +408,27 @@ export function GameArena({
     voice.onSpeakingChange = (sp) => setIsSpeaking(sp);
     voiceRef.current = voice;
 
-    // 1. Setup Three.js Renderer & Scene
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
+    const tier = deviceRef.current.performanceTier;
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && tier !== 'low',
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const targetPr = isSoftwareGl
+      ? 1
+      : tier === 'low'
+      ? 1
+      : tier === 'balanced'
+      ? Math.min(window.devicePixelRatio, 1.5)
+      : Math.min(window.devicePixelRatio, 2);
+    renderer.setPixelRatio(targetPr);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && tier !== 'low';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -322,7 +442,6 @@ export function GameArena({
     const camera = new THREE.PerspectiveCamera(75, width / height, 0.08, 220);
     scene.add(camera);
 
-    // First-person viewmodel holder attached to camera
     const vmRoot = new THREE.Group();
     camera.add(vmRoot);
 
@@ -330,7 +449,6 @@ export function GameArena({
     muzzleFlashLight.position.set(0.2, -0.1, -0.8);
     camera.add(muzzleFlashLight);
 
-    // World groups
     const mapGroup = new THREE.Group();
     scene.add(mapGroup);
     const actorsGroup = new THREE.Group();
@@ -338,49 +456,111 @@ export function GameArena({
     const fxGroup = new THREE.Group();
     scene.add(fxGroup);
 
-    // Planted C4 mesh
-    const c4Group = new THREE.Group();
-    const c4Body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.14, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.6 })
-    );
-    const c4Led = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.05, 0.08),
-      new THREE.MeshBasicMaterial({ color: 0xef4444 })
-    );
-    c4Led.position.set(0, 0.09, 0);
-    c4Group.add(c4Body, c4Led);
+    const { group: c4Group, led: c4Led } = buildC4BombMesh();
     c4Group.visible = false;
     scene.add(c4Group);
 
-    // Dynamic tracers / sparks
-    const activeTracers: Array<{ mesh: THREE.Mesh; expiresAt: number }> = [];
-    const grenadeMeshes = new Map<string, THREE.Mesh>();
+    // 3D Starburst Muzzle Flash on first-person camera
+    const muzzleFlashGroup = new THREE.Group();
+    muzzleFlashGroup.position.set(0.24, -0.17, -0.92);
+    muzzleFlashGroup.visible = false;
+    const mfCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95 });
+    const mfOuterMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 });
+    const mfCore = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.16), mfCoreMat);
+    const mfCrossA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), mfOuterMat);
+    const mfCrossB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.04), mfOuterMat);
+    const mfDiagA = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.035), mfCoreMat);
+    mfDiagA.rotation.z = Math.PI / 4;
+    const mfDiagB = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.035), mfCoreMat);
+    mfDiagB.rotation.z = -Math.PI / 4;
+    muzzleFlashGroup.add(mfCore, mfCrossA, mfCrossB, mfDiagA, mfDiagB);
+    camera.add(muzzleFlashGroup);
+    let muzzleFlashUntil = 0;
+
+    // Shared FX geometries & materials to prevent GC churn
+    const bulletTipGeo = new THREE.BoxGeometry(0.032, 0.032, 0.14);
+    const bulletCoreGeo = new THREE.BoxGeometry(0.024, 0.024, 0.55);
+    const bulletTailGeo = new THREE.BoxGeometry(0.014, 0.014, 0.9);
+    const shellGeo = new THREE.BoxGeometry(0.022, 0.022, 0.062);
+    const sparkGeo = new THREE.BoxGeometry(0.045, 0.045, 0.045);
+    const impactGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+
+    const bulletTipMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const bulletCoreMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const bulletTailMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.72 });
+    const bulletRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.25 });
+    const impactMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+    const activeProjectiles: Array<{
+      group: THREE.Group;
+      start: THREE.Vector3;
+      end: THREE.Vector3;
+      bornAt: number;
+      flightMs: number;
+    }> = [];
+    const activeTracers: Array<{ mesh: THREE.Mesh; bornAt: number; lifeMs: number }> = [];
+    const activeShells: Array<{
+      mesh: THREE.Mesh;
+      vx: number;
+      vy: number;
+      vz: number;
+      rx: number;
+      rz: number;
+      bounced: boolean;
+      expiresAt: number;
+    }> = [];
+    const activeSparks: Array<{
+      mesh: THREE.Mesh;
+      vx: number;
+      vy: number;
+      vz: number;
+      expiresAt: number;
+    }> = [];
+    const wallImpacts: THREE.Mesh[] = [];
+
+    const grenadeMeshes = new Map<string, THREE.Group>();
+    const smokeGroups = new Map<string, THREE.Group>();
     const avatarRigs = new Map<string, PlayerAvatarRig>();
 
     let currentVmWeapon: WeaponId | null = null;
     let currentVmSkin: string | undefined;
+    let currentVmTeam: Team | null = null;
+    let currentVmGloves: string | undefined;
     let vmMesh: THREE.Group | null = null;
 
-    const rebuildViewmodel = (wId: WeaponId, skinId?: string) => {
+    const rebuildViewmodel = (
+      wId: WeaponId,
+      skinId: string | undefined,
+      team: Team,
+      gloveSkinId: string | undefined
+    ) => {
       if (vmMesh) vmRoot.remove(vmMesh);
-      vmMesh = buildWeaponMesh(wId, skinId);
-      if (wId === 'knife') {
-        vmMesh.position.set(0.28, -0.24, -0.45);
-        vmMesh.rotation.set(0.15, -0.4, 0.25);
-      } else if (wId === 'he') {
-        vmMesh.position.set(0.3, -0.25, -0.45);
+      vmMesh = buildWeaponMesh(wId, skinId, team, gloveSkinId);
+      if (wId === 'knife' || wId === 'butterfly' || wId === 'm9bayonet' || wId === 'talon') {
+        vmMesh.position.set(0.26, -0.22, -0.42);
+        vmMesh.rotation.set(0.15, -0.35, 0.2);
+      } else if (wId === 'dualies') {
+        vmMesh.position.set(0.22, -0.21, -0.44);
+      } else if (wId === 'he' || wId === 'smoke' || wId === 'flash') {
+        vmMesh.position.set(0.28, -0.24, -0.44);
       } else {
-        vmMesh.position.set(0.26, -0.22, -0.46);
+        vmMesh.position.set(0.25, -0.22, -0.45);
       }
       vmRoot.add(vmMesh);
       currentVmWeapon = wId;
       currentVmSkin = skinId;
+      currentVmTeam = team;
+      currentVmGloves = gloveSkinId;
     };
 
     const rebuildMapScene = (mId: MapId) => {
       while (mapGroup.children.length > 0) {
-        mapGroup.remove(mapGroup.children[0]);
+        const child = mapGroup.children[0];
+        if (child instanceof THREE.Mesh && child.geometry) {
+          child.geometry.dispose();
+        }
+        mapGroup.remove(child);
       }
       const mDef = MAPS[mId];
       scene.background = new THREE.Color(mDef.skyColor);
@@ -389,10 +569,12 @@ export function GameArena({
       const hemi = new THREE.HemisphereLight(mDef.ambientColor, 0x1e293b, 0.85);
       mapGroup.add(hemi);
 
+      const perf = deviceRef.current.performanceTier;
       const sun = new THREE.DirectionalLight(mDef.sunColor, 1.55);
       sun.position.set(28, 46, 22);
-      sun.castShadow = !isSoftwareGl;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.castShadow = !isSoftwareGl && perf !== 'low';
+      const smSize = perf === 'high' ? 1024 : 512;
+      sun.shadow.mapSize.set(smSize, smSize);
       sun.shadow.camera.left = -45;
       sun.shadow.camera.right = 45;
       sun.shadow.camera.top = 45;
@@ -402,7 +584,6 @@ export function GameArena({
 
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-      // Extended horizon ground plane (prevents floating arena void)
       const horizonFloor = new THREE.Mesh(
         new THREE.PlaneGeometry(320, 320),
         getBlockMaterial(mDef.floorMaterial, maxAniso)
@@ -412,7 +593,6 @@ export function GameArena({
       horizonFloor.receiveShadow = true;
       mapGroup.add(horizonFloor);
 
-      // Arena floor
       const arenaW = mDef.bounds.maxX - mDef.bounds.minX;
       const arenaD = mDef.bounds.maxZ - mDef.bounds.minZ;
       const arenaFloor = new THREE.Mesh(
@@ -424,7 +604,6 @@ export function GameArena({
       arenaFloor.receiveShadow = true;
       mapGroup.add(arenaFloor);
 
-      // Bombsite A & B Ground Markings
       const decalMatA = new THREE.MeshBasicMaterial({
         map: createSiteDecalTexture('A'),
         transparent: true,
@@ -447,8 +626,17 @@ export function GameArena({
       decalB.position.set(mDef.siteB.x, mDef.siteB.y + 0.04, mDef.siteB.z);
       mapGroup.add(decalB);
 
-      // Outer distant voxel silhouette buildings for depth
-      const outerMat = new THREE.MeshStandardMaterial({ color: mDef.id === 'dust2' ? 0xb5915b : 0x334155, roughness: 0.9 });
+      const outerColor =
+        mDef.id === 'dust2' || mDef.id === 'mirage'
+          ? 0xb5915b
+          : mDef.id === 'iceworld'
+          ? 0xbae6fd
+          : mDef.id === 'overpass' || mDef.id === 'aztec'
+          ? 0x365314
+          : mDef.id === 'vertigo'
+          ? 0x64748b
+          : 0x334155;
+      const outerMat = new THREE.MeshStandardMaterial({ color: outerColor, roughness: 0.9 });
       for (let i = 0; i < 16; i++) {
         const angle = (i / 16) * Math.PI * 2;
         const dist = 62 + (i % 3) * 14;
@@ -458,7 +646,6 @@ export function GameArena({
         mapGroup.add(bg);
       }
 
-      // Arena Voxel Blocks
       for (const b of mDef.blocks) {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), getBlockMaterial(b.material, maxAniso));
         mesh.position.set(b.x, b.y, b.z);
@@ -468,21 +655,180 @@ export function GameArena({
       }
     };
 
-    const spawnTracer = (ox: number, oy: number, oz: number, hx: number, hy: number, hz: number, colorHex: number) => {
+    const spawnImpactSparks = (hx: number, hy: number, hz: number, hitPlayer: boolean) => {
+      const now = performance.now();
+      const color = hitPlayer ? 0xef4444 : 0xfbbf24;
+      const count = hitPlayer ? 7 : 6;
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffffff : color, transparent: true, opacity: 0.95 });
+        const sp = new THREE.Mesh(sparkGeo, mat);
+        sp.position.set(hx, hy, hz);
+        fxGroup.add(sp);
+        activeSparks.push({
+          mesh: sp,
+          vx: (Math.random() - 0.5) * 6.5,
+          vy: 1.5 + Math.random() * 4.2,
+          vz: (Math.random() - 0.5) * 6.5,
+          expiresAt: now + 180 + Math.random() * 140,
+        });
+      }
+      if (!hitPlayer) {
+        const mark = new THREE.Mesh(impactGeo, impactMat);
+        mark.position.set(hx, hy, hz);
+        fxGroup.add(mark);
+        wallImpacts.push(mark);
+        if (wallImpacts.length > 28) {
+          const old = wallImpacts.shift();
+          if (old) fxGroup.remove(old);
+        }
+      }
+    };
+
+    const ejectShellCasing = () => {
+      const g = gameRef.current;
+      const eyeY = g.y + (g.crouch ? 1.15 : 1.62);
+      _euler.set(g.pitch, g.yaw, 0, 'YXZ');
+      const right = new THREE.Vector3(1, 0, 0).applyEuler(_euler);
+      const fwd = new THREE.Vector3(0, 0, -1).applyEuler(_euler);
+      const up = new THREE.Vector3(0, 1, 0).applyEuler(_euler);
+
+      const shell = new THREE.Mesh(shellGeo, shellMat);
+      shell.position.set(
+        g.x + right.x * 0.28 + fwd.x * 0.48,
+        eyeY - 0.14 + fwd.y * 0.48,
+        g.z + right.z * 0.28 + fwd.z * 0.48
+      );
+      shell.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      fxGroup.add(shell);
+
+      const speedR = 2.1 + Math.random() * 1.1;
+      const speedU = 2.2 + Math.random() * 0.9;
+      activeShells.push({
+        mesh: shell,
+        vx: right.x * speedR + up.x * 0.3 + (Math.random() - 0.5) * 0.5,
+        vy: speedU,
+        vz: right.z * speedR + up.z * 0.3 + (Math.random() - 0.5) * 0.5,
+        rx: 14 + Math.random() * 10,
+        rz: 12 + Math.random() * 10,
+        bounced: false,
+        expiresAt: performance.now() + 950,
+      });
+    };
+
+    const findLocalWallHitDist = (
+      ox: number,
+      oy: number,
+      oz: number,
+      dx: number,
+      dy: number,
+      dz: number,
+      maxDist: number
+    ): { dist: number; hitWall: boolean } => {
+      const mDef = MAPS[gameRef.current.mapId];
+      let best = maxDist;
+      let hitWall = false;
+      for (const b of mDef.blocks) {
+        const minX = b.x - b.w / 2;
+        const maxX = b.x + b.w / 2;
+        const minY = b.y - b.h / 2;
+        const maxY = b.y + b.h / 2;
+        const minZ = b.z - b.d / 2;
+        const maxZ = b.z + b.d / 2;
+
+        let tmin = 0;
+        let tmax = best;
+        const axes: Array<[number, number, number, number]> = [
+          [ox, dx, minX, maxX],
+          [oy, dy, minY, maxY],
+          [oz, dz, minZ, maxZ],
+        ];
+        let valid = true;
+        for (const [o, d, bmin, bmax] of axes) {
+          if (Math.abs(d) < 1e-6) {
+            if (o < bmin || o > bmax) {
+              valid = false;
+              break;
+            }
+          } else {
+            let t1 = (bmin - o) / d;
+            let t2 = (bmax - o) / d;
+            if (t1 > t2) {
+              const tmp = t1;
+              t1 = t2;
+              t2 = tmp;
+            }
+            tmin = Math.max(tmin, t1);
+            tmax = Math.min(tmax, t2);
+            if (tmin > tmax) {
+              valid = false;
+              break;
+            }
+          }
+        }
+        if (valid && tmin > 0.05 && tmin < best) {
+          best = tmin;
+          hitWall = true;
+        }
+      }
+      return { dist: best, hitWall };
+    };
+
+    const spawnTracer = (
+      ox: number,
+      oy: number,
+      oz: number,
+      hx: number,
+      hy: number,
+      hz: number,
+      hitPlayer: boolean,
+      spawnImpact = true
+    ) => {
       _vec3A.set(ox, oy, oz);
       _vec3B.set(hx, hy, hz);
       const dist = _vec3A.distanceTo(_vec3B);
-      if (dist < 0.2) return;
-      const geo = new THREE.BoxGeometry(0.035, 0.035, dist);
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+      if (dist < 0.25) return;
+
+      const now = performance.now();
+
+      // 1. Subtle fading air-vapor tracer line
+      const geo = new THREE.BoxGeometry(0.018, 0.018, dist);
+      const mat = new THREE.MeshBasicMaterial({
+        color: hitPlayer ? 0xf87171 : 0xfde68a,
+        transparent: true,
+        opacity: 0.42,
+      });
       const tracer = new THREE.Mesh(geo, mat);
       tracer.position.copy(_vec3A).lerp(_vec3B, 0.5);
       tracer.lookAt(_vec3B);
       fxGroup.add(tracer);
-      activeTracers.push({ mesh: tracer, expiresAt: performance.now() + 75 });
+      activeTracers.push({ mesh: tracer, bornAt: now, lifeMs: 130 });
+
+      // 2. High-velocity 3D voxel bullet projectile with glowing tail
+      const proj = new THREE.Group();
+      const tip = new THREE.Mesh(bulletTipGeo, bulletTipMat);
+      tip.position.z = 0.28;
+      const core = new THREE.Mesh(bulletCoreGeo, hitPlayer ? bulletRedMat : bulletCoreMat);
+      const tail = new THREE.Mesh(bulletTailGeo, bulletTailMat);
+      tail.position.z = -0.58;
+      proj.add(tip, core, tail);
+      proj.position.copy(_vec3A);
+      proj.lookAt(_vec3B);
+      fxGroup.add(proj);
+
+      const flightMs = Math.max(45, Math.min(130, dist * 2.6));
+      activeProjectiles.push({
+        group: proj,
+        start: _vec3A.clone(),
+        end: _vec3B.clone(),
+        bornAt: now,
+        flightMs,
+      });
+
+      if (spawnImpact && dist < 44) {
+        spawnImpactSparks(hx, hy, hz, hitPlayer);
+      }
     };
 
-    // 2. Connect WebSocket to Multiplayer Server
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${window.location.host}/ws`);
     wsRef.current = ws;
@@ -490,20 +836,25 @@ export function GameArena({
 
     let pingInterval = 0;
 
-    ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          type: 'join',
-          roomId,
-          password,
-          team: preferredTeam,
-          playerId: profile.uid,
-          name: profile.username,
-          clanTag: profile.clanTag,
-          mmr: profile.mmr,
-          skins: profile.equippedSkins,
-        })
-      );
+    ws.onopen = async () => {
+      const p = profileRef.current;
+      const idToken = await getAuthIdToken();
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'join',
+            roomId,
+            password,
+            team: preferredTeam,
+            playerId: p.uid,
+            idToken,
+            name: p.username,
+            clanTag: p.clanTag,
+            mmr: p.mmr,
+            skins: p.equippedSkins,
+          })
+        );
+      }
       pingInterval = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ping', t: performance.now() }));
@@ -529,27 +880,29 @@ export function GameArena({
           break;
 
         case 'joined': {
-          const pId = String(msg.playerId);
-          const mId = msg.mapId as MapId;
-          const mMode = msg.mode as GameMode;
+          const joinedMap = msg.mapId as MapId;
+          const joinedMode = msg.mode as GameMode;
           const team = msg.team as Team;
-          gameRef.current.myId = pId;
-          gameRef.current.mapId = mId;
-          gameRef.current.mode = mMode;
-          gameRef.current.myTeam = team;
-          setMyId(pId);
-          setMapId(mId);
-          setMode(mMode);
-          setMyTeam(team);
-          setConnected(true);
-          rebuildMapScene(mId);
+          const pid = String(msg.playerId);
 
-          const sp = team === 'CT' ? MAPS[mId].spawnsCT[0] : MAPS[mId].spawnsT[0];
+          gameRef.current.myId = pid;
+          gameRef.current.myTeam = team;
+          gameRef.current.mapId = joinedMap;
+          gameRef.current.mode = joinedMode;
+
+          setMyId(pid);
+          setMyTeam(team);
+          setMapId(joinedMap);
+          setMode(joinedMode);
+          setConnected(true);
+
+          const sp = team === 'CT' ? MAPS[joinedMap].spawnsCT[0] : MAPS[joinedMap].spawnsT[0];
           gameRef.current.x = sp.x;
           gameRef.current.y = sp.y;
           gameRef.current.z = sp.z;
           gameRef.current.yaw = sp.yaw;
-          gameRef.current.pitch = 0;
+
+          rebuildMapScene(joinedMap);
 
           const peers = (msg.peers as string[]) || [];
           peers.forEach((peerId) => voice.connectToPeer(peerId));
@@ -574,61 +927,75 @@ export function GameArena({
           g.phase = String(msg.phase);
           g.phaseEndsAt = Number(msg.phaseEndsAt);
           setPhase(g.phase);
+          setTimeLeftSec(Math.max(0, Math.ceil((g.phaseEndsAt - Date.now()) / 1000)));
           setRoundCT(Number(msg.roundCT));
           setRoundT(Number(msg.roundT));
-          setTimeLeftSec(Math.max(0, Math.ceil((g.phaseEndsAt - Date.now()) / 1000)));
 
-          const bomb = msg.bomb as typeof g.bomb;
-          g.bomb = bomb;
-          setBombStatus(bomb.status);
-          setBombSite(bomb.site);
-          if (bomb.status === 'planted') {
-            setBombTimerSec(Math.max(0, Math.ceil((bomb.explodeAt - Date.now()) / 1000)));
-            c4Group.visible = true;
-            c4Group.position.set(bomb.x, bomb.y, bomb.z);
-          } else {
-            setBombTimerSec(0);
-            c4Group.visible = false;
+          const b = msg.bomb as typeof g.bomb;
+          if (b) {
+            g.bomb = b;
+            setBombStatus(b.status);
+            setBombSite(b.site);
+            if (b.status === 'planted') {
+              setBombTimerSec(Math.max(0, Math.ceil((b.explodeAt - Date.now()) / 1000)));
+              c4Group.visible = true;
+              c4Group.position.set(b.x, b.y, b.z);
+            } else {
+              c4Group.visible = false;
+            }
           }
 
           g.grenades = (msg.grenades as typeof g.grenades) || [];
+          g.smokes = (msg.smokes as typeof g.smokes) || [];
 
           const list = (msg.players as RemotePlayerSnapshot[]) || [];
           setPlayersList(list);
 
           const seen = new Set<string>();
-          for (const p of list) {
-            if (p.id === g.myId) {
-              setHp(p.hp);
-              setArmor(p.armor);
-              setHelmet(p.helmet);
-              setMoney(p.money);
-              setAlive(p.alive);
-              if (!g.alive && p.alive) {
-                // Respawned / new round
-                g.x = p.x;
-                g.y = p.y;
-                g.z = p.z;
-                g.yaw = p.yaw;
-                g.pitch = 0;
+          for (const rp of list) {
+            seen.add(rp.id);
+            if (rp.id === g.myId) {
+              const justRespawned = !g.alive && rp.alive;
+              if (g.alive && !rp.alive) {
+                killStreakRef.current = 0;
               }
-              g.alive = p.alive;
-              g.ownedWeapons = p.ownedWeapons;
-              setOwnedWeapons(p.ownedWeapons);
-              if (!p.ownedWeapons.includes(g.activeWeapon)) {
-                g.activeWeapon = p.activeWeapon;
-                setActiveWeapon(p.activeWeapon);
-                initWeaponAmmo(p.activeWeapon);
-                const a = g.ammoMap.get(p.activeWeapon)!;
-                setAmmoInMag(a.mag);
-                setAmmoReserve(a.reserve);
+              if (g.pendingSpawnSnap || justRespawned) {
+                g.x = rp.x;
+                g.y = rp.y;
+                g.z = rp.z;
+                g.yaw = rp.yaw;
+                g.vy = 0;
+                g.pendingSpawnSnap = false;
+                if (justRespawned) {
+                  g.reloadingUntil = 0;
+                  setReloading(false);
+                  setReloadProgress(0);
+                  for (const w of rp.ownedWeapons) initWeaponAmmo(w);
+                  const cur = g.ammoMap.get(g.activeWeapon);
+                  if (cur) {
+                    setAmmoInMag(cur.mag);
+                    setAmmoReserve(cur.reserve);
+                  }
+                }
               }
-              continue;
+              g.alive = rp.alive;
+              g.ownedWeapons = rp.ownedWeapons;
+              if (!rp.ownedWeapons.includes(g.activeWeapon)) {
+                switchWeapon(rp.activeWeapon);
+              }
+              setAlive(rp.alive);
+              setHp(rp.hp);
+              setArmor(rp.armor);
+              setHelmet(rp.helmet);
+              setMoney(rp.money);
+              setOwnedWeapons(rp.ownedWeapons);
+              setGunGameLevel(rp.gunGameLevel || 0);
+            } else {
+              g.remotePlayers.set(rp.id, rp);
             }
-            seen.add(p.id);
-            g.remotePlayers.set(p.id, p);
           }
-          for (const oldId of g.remotePlayers.keys()) {
+
+          for (const oldId of [...g.remotePlayers.keys()]) {
             if (!seen.has(oldId)) {
               g.remotePlayers.delete(oldId);
               const rig = avatarRigs.get(oldId);
@@ -655,6 +1022,30 @@ export function GameArena({
           break;
         }
 
+        case 'team_switched': {
+          const g = gameRef.current;
+          const nextTeam = msg.team as Team;
+          g.myTeam = nextTeam;
+          g.x = Number(msg.x);
+          g.y = Number(msg.y);
+          g.z = Number(msg.z);
+          g.yaw = Number(msg.yaw);
+          g.vy = 0;
+          g.alive = Boolean(msg.alive);
+          g.reloadingUntil = 0;
+          killStreakRef.current = 0;
+          setMyTeam(nextTeam);
+          setAlive(g.alive);
+          setReloading(false);
+          setReloadProgress(0);
+          setRoundBanner(
+            `Cambiaste al equipo ${nextTeam === 'CT' ? 'Antiterroristas (CT)' : 'Terroristas (T)'}`
+          );
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = window.setTimeout(() => setRoundBanner(null), 2600);
+          break;
+        }
+
         case 'shot_fx': {
           const ox = Number(msg.ox);
           const oy = Number(msg.oy);
@@ -665,23 +1056,65 @@ export function GameArena({
           const wId = msg.weaponId as WeaponId;
           const dist = Math.hypot(ox - gameRef.current.x, oz - gameRef.current.z);
           audioFX.playGunshot(wId, dist);
-          if (wId !== 'knife') {
-            spawnTracer(ox, oy, oz, hx, hy, hz, msg.hitPlayer ? 0xef4444 : 0xfbbf24);
+          if (wId !== 'knife' && wId !== 'butterfly' && wId !== 'm9bayonet' && wId !== 'talon' && wId !== 'gloves') {
+            spawnTracer(ox, oy, oz, hx, hy, hz, Boolean(msg.hitPlayer), true);
           }
           break;
         }
 
         case 'hit_confirm': {
           const hs = Boolean(msg.headshot);
+          const killed = Boolean(msg.killed);
           audioFX.playHitmarker(hs);
           setHitMarker(hs ? 'head' : 'body');
-          setTimeout(() => setHitMarker('none'), 160);
+          if (hitTimerRef.current) clearTimeout(hitTimerRef.current);
+          hitTimerRef.current = window.setTimeout(() => setHitMarker('none'), 160);
+
+          if (killed) {
+            killStreakRef.current += 1;
+            const streak = killStreakRef.current;
+            const label =
+              streak >= 5
+                ? `¡IMPARABLE x${streak}!`
+                : streak === 4
+                ? '¡RACHA CUÁDRUPLE!'
+                : streak === 3
+                ? '¡TRIPLE BAJA!'
+                : streak === 2
+                ? '¡DOBLE BAJA!'
+                : hs
+                ? '¡HEADSHOT!'
+                : '¡ELIMINADO!';
+            setKillCallout({ text: label, head: hs || streak >= 2 });
+            if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+            calloutTimerRef.current = window.setTimeout(() => setKillCallout(null), 1600);
+          } else if (hs) {
+            setKillCallout({ text: '¡TIRO A LA CABEZA!', head: true });
+            if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+            calloutTimerRef.current = window.setTimeout(() => setKillCallout(null), 1000);
+          }
           break;
         }
 
         case 'damaged': {
+          const g = gameRef.current;
+          const fromX = Number(msg.fromX);
+          const fromZ = Number(msg.fromZ);
+          if (Number.isFinite(fromX) && Number.isFinite(fromZ)) {
+            const toAttX = fromX - g.x;
+            const toAttZ = fromZ - g.z;
+            const fwdDot = toAttX * -Math.sin(g.yaw) + toAttZ * -Math.cos(g.yaw);
+            const rightDot = toAttX * Math.cos(g.yaw) + toAttZ * -Math.sin(g.yaw);
+            setDamageDirDeg((Math.atan2(rightDot, fwdDot) * 180) / Math.PI);
+          } else {
+            setDamageDirDeg(null);
+          }
           setDamageFlash(true);
-          setTimeout(() => setDamageFlash(false), 180);
+          if (dmgTimerRef.current) clearTimeout(dmgTimerRef.current);
+          dmgTimerRef.current = window.setTimeout(() => {
+            setDamageFlash(false);
+            setDamageDirDeg(null);
+          }, 580);
           break;
         }
 
@@ -690,8 +1123,10 @@ export function GameArena({
             id: `${Date.now()}_${Math.random()}`,
             attackerName: String(msg.attackerName),
             attackerTeam: msg.attackerTeam as Team,
+            attackerIsCreator: Boolean(msg.attackerIsCreator),
             victimName: String(msg.victimName),
             victimTeam: msg.victimTeam as Team,
+            victimIsCreator: Boolean(msg.victimIsCreator),
             weaponId: msg.weaponId as WeaponId,
             headshot: Boolean(msg.headshot),
           };
@@ -704,7 +1139,46 @@ export function GameArena({
           setRoundBanner(
             `${wTeam === 'CT' ? 'ANTITERRORISTAS' : 'TERRORISTAS'} GANAN LA RONDA · ${String(msg.reason)}`
           );
-          setTimeout(() => setRoundBanner(null), 3600);
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = window.setTimeout(() => setRoundBanner(null), 3600);
+          break;
+        }
+
+        case 'map_changed': {
+          const nextMap = msg.mapId as MapId;
+          if (MAPS[nextMap]) {
+            const g = gameRef.current;
+            g.mapId = nextMap;
+            g.pendingSpawnSnap = true;
+            g.vy = 0;
+            g.crouch = false;
+            killStreakRef.current = 0;
+            g.remotePlayers.clear();
+            for (const rig of avatarRigs.values()) {
+              actorsGroup.remove(rig.root);
+            }
+            avatarRigs.clear();
+            while (wallImpacts.length > 0) {
+              const oldMark = wallImpacts.pop();
+              if (oldMark) fxGroup.remove(oldMark);
+            }
+            for (const gm of grenadeMeshes.values()) fxGroup.remove(gm);
+            grenadeMeshes.clear();
+            for (const sg of smokeGroups.values()) fxGroup.remove(sg);
+            smokeGroups.clear();
+            while (activeProjectiles.length > 0) {
+              const pr = activeProjectiles.pop();
+              if (pr) fxGroup.remove(pr.group);
+            }
+            c4Group.visible = false;
+            setMapId(nextMap);
+            setKillFeed([]);
+            rebuildMapScene(nextMap);
+            setMatchBanner(null);
+            setRoundBanner(`Siguiente mapa al azar: ${MAPS[nextMap].name}`);
+            if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+            bannerTimerRef.current = window.setTimeout(() => setRoundBanner(null), 3500);
+          }
           break;
         }
 
@@ -712,6 +1186,18 @@ export function GameArena({
           const g = gameRef.current;
           g.phase = String(msg.phase);
           g.phaseEndsAt = Number(msg.phaseEndsAt);
+          g.pendingSpawnSnap = true;
+          g.vy = 0;
+          g.crouch = false;
+          g.recoilPitch = 0;
+          g.spreadAccum = 0;
+          g.reloadingUntil = 0;
+          g.flashLevel = 0;
+          killStreakRef.current = 0;
+          setReloading(false);
+          setReloadProgress(0);
+          setFlashBlindOpacity(0);
+          setObjectiveHint(null);
           for (const w of g.ownedWeapons) initWeaponAmmo(w);
           const cur = g.ammoMap.get(g.activeWeapon);
           if (cur) {
@@ -725,7 +1211,8 @@ export function GameArena({
         case 'bomb_planted': {
           setRoundBanner(`¡BOMBA C4 PLANTADA EN PUNTO ${String(msg.site)}!`);
           audioFX.playBombBeep();
-          setTimeout(() => setRoundBanner(null), 3000);
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = window.setTimeout(() => setRoundBanner(null), 3000);
           break;
         }
 
@@ -736,13 +1223,58 @@ export function GameArena({
 
         case 'explosion': {
           audioFX.playExplosion();
+          const ex = Number(msg.x);
+          const ey = Number(msg.y) + 0.8;
+          const ez = Number(msg.z);
+          const nowExp = performance.now();
           const sphere = new THREE.Mesh(
-            new THREE.BoxGeometry(2.6, 2.6, 2.6),
-            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.75 })
+            new THREE.BoxGeometry(2.8, 2.8, 2.8),
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 })
           );
-          sphere.position.set(Number(msg.x), Number(msg.y) + 0.8, Number(msg.z));
+          sphere.position.set(ex, ey, ez);
           fxGroup.add(sphere);
-          activeTracers.push({ mesh: sphere, expiresAt: performance.now() + 260 });
+          activeTracers.push({ mesh: sphere, bornAt: nowExp, lifeMs: 260 });
+          for (let i = 0; i < 12; i++) {
+            const sp = new THREE.Mesh(
+              sparkGeo,
+              new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0xef4444, transparent: true, opacity: 0.95 })
+            );
+            sp.position.set(ex, ey, ez);
+            fxGroup.add(sp);
+            activeSparks.push({
+              mesh: sp,
+              vx: (Math.random() - 0.5) * 11,
+              vy: 3 + Math.random() * 6,
+              vz: (Math.random() - 0.5) * 11,
+              expiresAt: nowExp + 380,
+            });
+          }
+          break;
+        }
+
+        case 'smoke_detonate': {
+          audioFX.playSmokeHiss();
+          break;
+        }
+
+        case 'flash_detonate': {
+          const fx = Number(msg.x);
+          const fy = Number(msg.y);
+          const fz = Number(msg.z);
+          const g = gameRef.current;
+          const dist = Math.hypot(fx - g.x, fy - (g.y + 1.6), fz - g.z);
+          if (dist < 24) {
+            _euler.set(g.pitch, g.yaw, 0, 'YXZ');
+            _vec3A.set(0, 0, -1).applyEuler(_euler);
+            _vec3B.set(fx - g.x, fy - (g.y + 1.6), fz - g.z).normalize();
+            const facing = Math.max(0.25, _vec3A.dot(_vec3B));
+            const intensity = Math.min(1, Math.max(0.15, (1 - dist / 24) * facing * 1.35));
+            g.flashLevel = Math.max(g.flashLevel, intensity);
+            setFlashBlindOpacity(g.flashLevel);
+            audioFX.playFlashbang(intensity);
+          } else {
+            audioFX.playFlashbang(0.1);
+          }
           break;
         }
 
@@ -750,6 +1282,7 @@ export function GameArena({
           const cMsg: ChatMsg = {
             id: `${Date.now()}_${Math.random()}`,
             senderName: String(msg.senderName),
+            senderIsCreator: Boolean(msg.senderIsCreator),
             team: msg.team as Team,
             scope: msg.scope as 'all' | 'team',
             text: String(msg.text),
@@ -758,45 +1291,73 @@ export function GameArena({
           break;
         }
 
+        case 'creator_announcement': {
+          setCreatorAnnouncement(String(msg.text || ''));
+          audioFX.playUiTick(1100);
+          if (creatorTimerRef.current) clearTimeout(creatorTimerRef.current);
+          creatorTimerRef.current = window.setTimeout(() => setCreatorAnnouncement(null), 8000);
+          break;
+        }
+
         case 'match_over': {
           const payload = msg as unknown as MatchOverPayload;
           setMatchBanner(payload);
           if (document.pointerLockElement) document.exitPointerLock();
-          onMatchOver(payload);
+          onMatchOverRef.current(payload);
           break;
         }
       }
     };
 
-    // 3. Input Handlers (Pointer Lock + WASD + Shoot + Buy + Voice PTT)
+    const triggerReload = () => {
+      const g = gameRef.current;
+      const w = WEAPONS[g.activeWeapon];
+      if (!g.ammoMap.has(g.activeWeapon)) initWeaponAmmo(g.activeWeapon);
+      const ammo = g.ammoMap.get(g.activeWeapon)!;
+      if (w.reloadTime > 0 && ammo.mag < w.magSize && ammo.reserve > 0 && g.reloadingUntil <= performance.now()) {
+        g.reloadingUntil = performance.now() + w.reloadTime * 1000;
+        setReloading(true);
+        audioFX.playReload();
+      }
+    };
+    gameRef.current.triggerReloadFn = triggerReload;
+
     const performShot = () => {
       const g = gameRef.current;
       const now = performance.now();
+      if (ws.readyState !== WebSocket.OPEN || !g.myId) return;
       if (!g.alive || g.phase === 'freeze' || g.phase === 'round_end' || g.phase === 'match_end') return;
       if (g.reloadingUntil > now) return;
 
       const w = WEAPONS[g.activeWeapon];
       if (now - g.lastShotAt < w.fireRate * 1000) return;
 
-      if (g.activeWeapon === 'he') {
+      if (g.activeWeapon === 'he' || g.activeWeapon === 'smoke' || g.activeWeapon === 'flash') {
         g.lastShotAt = now;
         _euler.set(g.pitch, g.yaw, 0, 'YXZ');
         _vec3A.set(0, 0, -1).applyEuler(_euler);
-        ws.send(JSON.stringify({ type: 'throw_he', dir: { x: _vec3A.x, y: _vec3A.y, z: _vec3A.z } }));
+        safeSend({
+          type: 'throw_grenade',
+          kind: g.activeWeapon,
+          dir: { x: _vec3A.x, y: _vec3A.y, z: _vec3A.z },
+        });
         audioFX.playUiTick(520);
         return;
       }
 
-      if (g.activeWeapon !== 'knife') {
+      const isMelee =
+        g.activeWeapon === 'knife' ||
+        g.activeWeapon === 'butterfly' ||
+        g.activeWeapon === 'm9bayonet' ||
+        g.activeWeapon === 'talon';
+
+      if (isMelee) {
+        g.meleeSwingUntil = now + 260;
+      } else {
         if (!g.ammoMap.has(g.activeWeapon)) initWeaponAmmo(g.activeWeapon);
         const ammo = g.ammoMap.get(g.activeWeapon)!;
         if (ammo.mag <= 0) {
-          // Auto reload
-          if (ammo.reserve > 0 && w.reloadTime > 0) {
-            g.reloadingUntil = now + w.reloadTime * 1000;
-            setReloading(true);
-            audioFX.playReload();
-          }
+          triggerReload();
           return;
         }
         ammo.mag -= 1;
@@ -806,59 +1367,92 @@ export function GameArena({
       g.lastShotAt = now;
       audioFX.playGunshot(g.activeWeapon, 0);
 
-      // Apply recoil kick
       const crouchFactor = g.crouch ? 0.6 : 1;
       const spread = (w.spread + g.spreadAccum) * crouchFactor * (g.scoped ? 0.25 : 1);
       g.recoilPitch = Math.min(0.16, g.recoilPitch + w.recoilKick * 0.55);
       g.spreadAccum = Math.min(0.06, g.spreadAccum + w.recoilKick * 0.35);
 
-      if (g.activeWeapon !== 'knife') {
-        muzzleFlashLight.intensity = 4.5;
+      if (!isMelee) {
+        muzzleFlashLight.intensity = 4.8;
+        muzzleFlashUntil = now + 48;
+        muzzleFlashGroup.visible = !g.scoped;
+        muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
+        const mfScale = 0.85 + Math.random() * 0.45;
+        muzzleFlashGroup.scale.setScalar(mfScale);
         setTimeout(() => {
           muzzleFlashLight.intensity = 0;
-        }, 45);
+        }, 48);
+        if (!g.scoped) ejectShellCasing();
       }
 
       _euler.set(g.pitch + g.recoilPitch * 0.4, g.yaw, 0, 'YXZ');
       _vec3A.set((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, -1).applyEuler(_euler).normalize();
 
       const eyeY = g.y + (g.crouch ? 1.15 : 1.62);
-      if (g.activeWeapon !== 'knife') {
-        spawnTracer(g.x, eyeY - 0.08, g.z, g.x + _vec3A.x * 45, eyeY + _vec3A.y * 45, g.z + _vec3A.z * 45, 0xfde047);
+      if (!isMelee) {
+        const rightVec = new THREE.Vector3(1, 0, 0).applyEuler(_euler);
+        const muzzleX = g.scoped ? g.x : g.x + rightVec.x * 0.16;
+        const muzzleY = g.scoped ? eyeY - 0.04 : eyeY - 0.12;
+        const muzzleZ = g.scoped ? g.z : g.z + rightVec.z * 0.16;
+        const pellets = w.pellets ?? 1;
+        for (let p = 0; p < pellets; p++) {
+          const pDir =
+            p === 0
+              ? _vec3A
+              : new THREE.Vector3(
+                  _vec3A.x + (Math.random() - 0.5) * 0.09,
+                  _vec3A.y + (Math.random() - 0.5) * 0.09,
+                  _vec3A.z + (Math.random() - 0.5) * 0.09
+                ).normalize();
+          const wallRes = findLocalWallHitDist(g.x, eyeY, g.z, pDir.x, pDir.y, pDir.z, 45);
+          spawnTracer(
+            muzzleX,
+            muzzleY,
+            muzzleZ,
+            g.x + pDir.x * wallRes.dist,
+            eyeY + pDir.y * wallRes.dist,
+            g.z + pDir.z * wallRes.dist,
+            false,
+            wallRes.hitWall
+          );
+        }
       }
 
-      ws.send(
-        JSON.stringify({
-          type: 'shoot',
-          weaponId: g.activeWeapon,
-          origin: { x: g.x, y: eyeY, z: g.z },
-          dir: { x: _vec3A.x, y: _vec3A.y, z: _vec3A.z },
-        })
-      );
+      safeSend({
+        type: 'shoot',
+        weaponId: g.activeWeapon,
+        origin: { x: g.x, y: eyeY, z: g.z },
+        dir: { x: _vec3A.x, y: _vec3A.y, z: _vec3A.z },
+      });
     };
+    gameRef.current.triggerShotFn = performShot;
 
     const onMouseMove = (e: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement) return;
       const g = gameRef.current;
-      const sens = 0.0022 * sensitivityRef.current * (g.scoped ? 0.42 : 1);
+      const cfg = controlsRef.current;
+      const sens = 0.0022 * cfg.mouseSensitivity * (g.scoped ? 0.42 : 1);
+      const ySign = cfg.invertY ? -1 : 1;
       g.yaw -= e.movementX * sens;
-      g.pitch = Math.max(-1.45, Math.min(1.45, g.pitch - e.movementY * sens));
+      g.pitch = Math.max(-1.45, Math.min(1.45, g.pitch - e.movementY * sens * ySign));
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (gameRef.current.showBuyMenu || gameRef.current.showChatInput || gameRef.current.showSettings) return;
+      const g = gameRef.current;
+      if (g.showBuyMenu || g.showChatInput || g.showSettings || g.showControlsEditor) return;
+      if (showMobileHudRef.current) return; // Mobile uses touch controls
       if (document.pointerLockElement !== renderer.domElement) {
         renderer.domElement.requestPointerLock?.();
         return;
       }
       if (e.button === 0) {
-        gameRef.current.mouseDown = true;
+        g.mouseDown = true;
         performShot();
       } else if (e.button === 2) {
-        const w = WEAPONS[gameRef.current.activeWeapon];
+        const w = WEAPONS[g.activeWeapon];
         if (w.hasScope) {
-          gameRef.current.scoped = !gameRef.current.scoped;
-          setScoped(gameRef.current.scoped);
+          g.scoped = !g.scoped;
+          setScoped(g.scoped);
           audioFX.playUiTick(1100);
         }
       }
@@ -876,12 +1470,25 @@ export function GameArena({
 
     const onKeyDown = (e: KeyboardEvent) => {
       const g = gameRef.current;
+      if (g.showControlsEditor) return;
       if (g.showChatInput) {
         if (e.code === 'Escape') setShowChatInput(false);
         return;
       }
+      if (e.code === 'Escape') {
+        if (g.showBuyMenu) {
+          setShowBuyMenu(false);
+          return;
+        }
+        if (g.showSettings) {
+          setShowSettings(false);
+          return;
+        }
+      }
 
-      if (e.code === 'KeyB') {
+      const keysCfg = controlsRef.current.pcKeys;
+
+      if (e.code === keysCfg.buy && g.mode !== 'gungame') {
         setShowBuyMenu((v) => !v);
         return;
       }
@@ -891,56 +1498,65 @@ export function GameArena({
         return;
       }
       if (e.code === 'Enter') {
+        e.preventDefault();
         setShowChatInput(true);
         return;
       }
-      if (e.code === 'KeyV') {
+      if (e.code === keysCfg.voice) {
         voice.setPttPressed(true);
         return;
       }
 
       if (g.showBuyMenu || g.showSettings) return;
+      if (
+        e.code === 'Space' ||
+        e.code === keysCfg.jump ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
       g.keys[e.code] = true;
 
-      if (e.code === 'Digit1') {
+      if (e.code === keysCfg.slot1) {
         const primary = g.ownedWeapons.find((w) => WEAPONS[w].slot === 1);
         if (primary) switchWeapon(primary);
-      } else if (e.code === 'Digit2') {
+      } else if (e.code === keysCfg.slot2) {
         const secondary = g.ownedWeapons.find((w) => WEAPONS[w].slot === 2);
         if (secondary) switchWeapon(secondary);
-      } else if (e.code === 'Digit3') {
-        switchWeapon('knife');
-      } else if (e.code === 'Digit4') {
+      } else if (e.code === keysCfg.slot3) {
+        const melee = g.ownedWeapons.find((w) => WEAPONS[w].slot === 3) || 'knife';
+        switchWeapon(melee);
+      } else if (e.code === keysCfg.slot4) {
         if (g.ownedWeapons.includes('he')) switchWeapon('he');
-      } else if (e.code === 'KeyF') {
+      } else if (e.code === keysCfg.slot5) {
+        if (g.ownedWeapons.includes('smoke')) switchWeapon('smoke');
+      } else if (e.code === keysCfg.slot6) {
+        if (g.ownedWeapons.includes('flash')) switchWeapon('flash');
+      } else if (e.code === keysCfg.inspect) {
         g.inspectUntil = performance.now() + 1400;
-      } else if (e.code === 'KeyR') {
-        const w = WEAPONS[g.activeWeapon];
-        if (!g.ammoMap.has(g.activeWeapon)) initWeaponAmmo(g.activeWeapon);
-        const ammo = g.ammoMap.get(g.activeWeapon)!;
-        if (w.reloadTime > 0 && ammo.mag < w.magSize && ammo.reserve > 0 && g.reloadingUntil <= performance.now()) {
-          g.reloadingUntil = performance.now() + w.reloadTime * 1000;
-          setReloading(true);
-          audioFX.playReload();
-        }
-      } else if (e.code === 'KeyE') {
-        // Plant or start defuse
+      } else if (e.code === keysCfg.reload) {
+        triggerReload();
+      } else if (e.code === keysCfg.interact) {
         if (g.myTeam === 'T' && g.bomb.status === 'none') {
-          ws.send(JSON.stringify({ type: 'plant_bomb' }));
+          safeSend({ type: 'plant_bomb' });
         } else if (g.myTeam === 'CT' && g.bomb.status === 'planted' && !g.defusingHeld) {
           g.defusingHeld = true;
-          ws.send(JSON.stringify({ type: 'defuse_start' }));
+          safeSend({ type: 'defuse_start' });
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       gameRef.current.keys[e.code] = false;
+      const keysCfg = controlsRef.current.pcKeys;
       if (e.code === 'Tab') setShowScoreboard(false);
-      if (e.code === 'KeyV') voice.setPttPressed(false);
-      if (e.code === 'KeyE' && gameRef.current.defusingHeld) {
+      if (e.code === keysCfg.voice) voice.setPttPressed(false);
+      if (e.code === keysCfg.interact && gameRef.current.defusingHeld) {
         gameRef.current.defusingHeld = false;
-        ws.send(JSON.stringify({ type: 'defuse_cancel' }));
+        safeSend({ type: 'defuse_cancel' });
       }
     };
 
@@ -953,6 +1569,21 @@ export function GameArena({
       renderer.setSize(w, h);
     };
 
+    const onBlur = () => {
+      const g = gameRef.current;
+      g.keys = {};
+      g.mouseDown = false;
+      touchStateRef.current.firing = false;
+      touchStateRef.current.moveFwd = 0;
+      touchStateRef.current.moveStrafe = 0;
+      setShowScoreboard(false);
+      voice.setPttPressed(false);
+      if (g.defusingHeld) {
+        g.defusingHeld = false;
+        safeSend({ type: 'defuse_cancel' });
+      }
+    };
+
     window.addEventListener('mousemove', onMouseMove);
     renderer.domElement.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
@@ -961,8 +1592,8 @@ export function GameArena({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onResize);
+    window.addEventListener('blur', onBlur);
 
-    // 4. Local Movement Collision Helper
     const resolveLocalMove = (nx: number, nz: number, py: number): { x: number; z: number } => {
       const mDef = MAPS[gameRef.current.mapId];
       const rad = 0.48;
@@ -995,7 +1626,12 @@ export function GameArena({
       for (const b of mDef.blocks) {
         const top = b.y + b.h / 2;
         if (top <= py + 0.55 && top > floorY) {
-          if (px >= b.x - b.w / 2 - 0.3 && px <= b.x + b.w / 2 + 0.3 && pz >= b.z - b.d / 2 - 0.3 && pz <= b.z + b.d / 2 + 0.3) {
+          if (
+            px >= b.x - b.w / 2 - 0.3 &&
+            px <= b.x + b.w / 2 + 0.3 &&
+            pz >= b.z - b.d / 2 - 0.3 &&
+            pz <= b.z + b.d / 2 + 0.3
+          ) {
             floorY = top;
           }
         }
@@ -1003,7 +1639,6 @@ export function GameArena({
       return floorY;
     };
 
-    // 5. Game Loop
     let frameId = 0;
     let disposed = false;
     const clock = new THREE.Clock();
@@ -1031,51 +1666,66 @@ export function GameArena({
       const dt = Math.min(0.05, clock.getDelta());
       const now = performance.now();
       const g = gameRef.current;
+      const keysCfg = controlsRef.current.pcKeys;
+      const ts = touchStateRef.current;
 
-      // Update FOV for AWP Scope
-      const targetFov = g.scoped ? 26 : 75;
+      // Decay flashbang blindness
+      if (g.flashLevel > 0) {
+        g.flashLevel = Math.max(0, g.flashLevel - dt * 0.42);
+        setFlashBlindOpacity(g.flashLevel < 0.02 ? 0 : g.flashLevel);
+      }
+
+      // Update FOV for Scope
+      const scopeTarget = WEAPONS[g.activeWeapon]?.scopeFov ?? 26;
+      const targetFov = g.scoped ? scopeTarget : 75;
       if (Math.abs(camera.fov - targetFov) > 0.2) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 14, dt);
         camera.updateProjectionMatrix();
       }
 
-      // Reload completion check
-      if (g.reloadingUntil > 0 && now >= g.reloadingUntil) {
-        g.reloadingUntil = 0;
-        setReloading(false);
+      // Reload progress & completion check
+      if (g.reloadingUntil > 0) {
         const w = WEAPONS[g.activeWeapon];
-        const ammo = g.ammoMap.get(g.activeWeapon);
-        if (ammo) {
-          const need = w.magSize - ammo.mag;
-          const take = Math.min(need, ammo.reserve);
-          ammo.mag += take;
-          ammo.reserve -= take;
-          setAmmoInMag(ammo.mag);
-          setAmmoReserve(ammo.reserve);
+        if (now >= g.reloadingUntil) {
+          g.reloadingUntil = 0;
+          setReloading(false);
+          setReloadProgress(0);
+          const ammo = g.ammoMap.get(g.activeWeapon);
+          if (ammo) {
+            const need = w.magSize - ammo.mag;
+            const take = Math.min(need, ammo.reserve);
+            ammo.mag += take;
+            ammo.reserve -= take;
+            setAmmoInMag(ammo.mag);
+            setAmmoReserve(ammo.reserve);
+          }
+        } else if (w.reloadTime > 0) {
+          const pct = Math.max(0, Math.min(1, 1 - (g.reloadingUntil - now) / (w.reloadTime * 1000)));
+          setReloadProgress(pct);
         }
       }
 
-      // Auto-fire for automatic weapons
-      if (g.mouseDown && WEAPONS[g.activeWeapon].auto && document.pointerLockElement === renderer.domElement) {
+      // Auto-fire (Desktop mouse OR Mobile Fire Hold)
+      const fireHeldDesktop = g.mouseDown && document.pointerLockElement === renderer.domElement;
+      const fireHeldMobile = ts.firing && showMobileHudRef.current;
+      if ((fireHeldDesktop || fireHeldMobile) && WEAPONS[g.activeWeapon].auto) {
         performShot();
       }
 
-      // Decay recoil & spread
       g.recoilPitch = THREE.MathUtils.damp(g.recoilPitch, 0, 12, dt);
       g.spreadAccum = THREE.MathUtils.damp(g.spreadAccum, 0, 8, dt);
 
-      // Local Physics & Movement
       let moving = false;
       if (g.alive && g.phase !== 'freeze' && g.phase !== 'round_end' && g.phase !== 'match_end') {
         const k = g.keys;
-        g.crouch = Boolean(k['ControlLeft'] || k['KeyC']);
-        const walking = Boolean(k['ShiftLeft']);
+        g.crouch = Boolean(k[keysCfg.crouch] || k['KeyC'] || ts.crouching);
+        const walking = Boolean(k[keysCfg.walk]);
 
-        let fwd = (k['KeyW'] ? 1 : 0) - (k['KeyS'] ? 1 : 0);
-        let strafe = (k['KeyD'] ? 1 : 0) - (k['KeyA'] ? 1 : 0);
-        if (fwd !== 0 || strafe !== 0) {
+        let fwd = (k[keysCfg.forward] ? 1 : 0) - (k[keysCfg.backward] ? 1 : 0) + ts.moveFwd;
+        let strafe = (k[keysCfg.right] ? 1 : 0) - (k[keysCfg.left] ? 1 : 0) + ts.moveStrafe;
+        if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {
           moving = true;
-          const len = Math.hypot(fwd, strafe);
+          const len = Math.max(1, Math.hypot(fwd, strafe));
           fwd /= len;
           strafe /= len;
 
@@ -1095,10 +1745,12 @@ export function GameArena({
           }
         }
 
-        if (k['Space'] && g.grounded) {
+        if ((k[keysCfg.jump] || ts.jumpRequested) && g.grounded) {
           g.vy = 6.6;
           g.grounded = false;
         }
+        ts.jumpRequested = false;
+
         g.vy -= 18.5 * dt;
         g.y += g.vy * dt;
         const floorY = getFloorHeightAt(g.x, g.z, g.y);
@@ -1109,17 +1761,20 @@ export function GameArena({
         }
       }
 
-      // Objective Hint check
       const mDef = MAPS[g.mapId];
       if ((g.mode === 'defusal' || g.mode === 'competitive') && g.alive) {
         if (g.myTeam === 'T' && g.bomb.status === 'none') {
           const nearSite =
             Math.hypot(g.x - mDef.siteA.x, g.z - mDef.siteA.z) <= mDef.siteA.radius ||
             Math.hypot(g.x - mDef.siteB.x, g.z - mDef.siteB.z) <= mDef.siteB.radius;
-          setObjectiveHint(nearSite ? 'Mantén o pulsa [E] para plantar la Bomba C4' : null);
+          setObjectiveHint(
+            nearSite ? `Pulsa [${formatKeyCode(keysCfg.interact)}] para plantar la Bomba C4` : null
+          );
         } else if (g.myTeam === 'CT' && g.bomb.status === 'planted') {
           const nearBomb = Math.hypot(g.x - g.bomb.x, g.z - g.bomb.z) <= 3.1;
-          setObjectiveHint(nearBomb ? 'Mantén [E] 4s para desactivar la Bomba C4' : null);
+          setObjectiveHint(
+            nearBomb ? `Mantén [${formatKeyCode(keysCfg.interact)}] 4s para desactivar C4` : null
+          );
         } else {
           setObjectiveHint(null);
         }
@@ -1127,28 +1782,40 @@ export function GameArena({
         setObjectiveHint(null);
       }
 
-      // Update camera transform
       const eyeOffset = g.crouch ? 1.15 : 1.62;
       camera.position.set(g.x, g.y + eyeOffset, g.z);
       _euler.set(g.pitch + g.recoilPitch, g.yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(_euler);
 
-      // Update First-Person Viewmodel
-      const eqSkin = profile.equippedSkins[g.activeWeapon];
-      if (currentVmWeapon !== g.activeWeapon || currentVmSkin !== eqSkin) {
-        rebuildViewmodel(g.activeWeapon, eqSkin);
+      const eqSkin = profileRef.current.equippedSkins[g.activeWeapon];
+      const eqGloves = profileRef.current.equippedSkins.gloves || 'gloves_default';
+      if (
+        currentVmWeapon !== g.activeWeapon ||
+        currentVmSkin !== eqSkin ||
+        currentVmTeam !== g.myTeam ||
+        currentVmGloves !== eqGloves
+      ) {
+        rebuildViewmodel(g.activeWeapon, eqSkin, g.myTeam, eqGloves);
       }
       vmRoot.visible = g.alive && !g.scoped;
       if (vmRoot.visible) {
         const bob = moving && g.grounded ? Math.sin(now * 0.012) * 0.014 : Math.sin(now * 0.002) * 0.003;
         const kickBack = Math.min(0.12, g.recoilPitch * 0.9);
         const reloadDip = g.reloadingUntil > now ? -0.18 * Math.sin(((g.reloadingUntil - now) / 1000) * Math.PI) : 0;
-        const inspectSpin = g.inspectUntil > now ? Math.sin(((g.inspectUntil - now) / 1400) * Math.PI) * 0.65 : 0;
-        vmRoot.position.set(moving ? Math.cos(now * 0.006) * 0.008 : 0, bob + reloadDip, kickBack);
-        vmRoot.rotation.set(g.recoilPitch * 1.4, inspectSpin, inspectSpin * 0.4);
+        const inspectSpin = g.inspectUntil > now ? Math.sin(((g.inspectUntil - now) / 1400) * Math.PI) * 0.72 : 0;
+        const slashProgress = g.meleeSwingUntil > now ? Math.sin(((g.meleeSwingUntil - now) / 260) * Math.PI) : 0;
+        vmRoot.position.set(
+          (moving ? Math.cos(now * 0.006) * 0.008 : 0) - slashProgress * 0.14,
+          bob + reloadDip - slashProgress * 0.06,
+          kickBack - slashProgress * 0.12
+        );
+        vmRoot.rotation.set(
+          g.recoilPitch * 1.4 - slashProgress * 0.55,
+          inspectSpin + slashProgress * 0.65,
+          inspectSpin * 0.4 + slashProgress * 0.35
+        );
       }
 
-      // Bomb LED blink & beep
       if (g.bomb.status === 'planted') {
         const rem = Math.max(0.1, (g.bomb.explodeAt - Date.now()) / 1000);
         const interval = rem < 5 ? 180 : rem < 15 ? 420 : 850;
@@ -1200,16 +1867,17 @@ export function GameArena({
         }
       }
 
-      // Sync Grenade Meshes
+      if (muzzleFlashGroup.visible && now >= muzzleFlashUntil) {
+        muzzleFlashGroup.visible = false;
+      }
+
+      // Sync Grenade Meshes (detailed voxel grenades)
       const activeGIds = new Set<string>();
       for (const gr of g.grenades) {
         activeGIds.add(gr.id);
         let gm = grenadeMeshes.get(gr.id);
         if (!gm) {
-          gm = new THREE.Mesh(
-            new THREE.BoxGeometry(0.22, 0.26, 0.22),
-            new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.4 })
-          );
+          gm = buildThrownGrenadeMesh(gr.kind);
           fxGroup.add(gm);
           grenadeMeshes.set(gr.id, gm);
         }
@@ -1224,16 +1892,111 @@ export function GameArena({
         }
       }
 
-      // Cleanup expired tracers
-      for (let i = activeTracers.length - 1; i >= 0; i--) {
-        if (now >= activeTracers[i].expiresAt) {
-          fxGroup.remove(activeTracers[i].mesh);
-          activeTracers[i].mesh.geometry.dispose();
-          activeTracers.splice(i, 1);
+      // Sync Voxel Smoke Clouds
+      const activeSmokeIds = new Set<string>();
+      for (const smk of g.smokes) {
+        activeSmokeIds.add(smk.id);
+        let sg = smokeGroups.get(smk.id);
+        if (!sg) {
+          sg = new THREE.Group();
+          sg.position.set(smk.x, smk.y, smk.z);
+          const smkMat = new THREE.MeshStandardMaterial({
+            color: 0xdbeafe,
+            roughness: 0.95,
+            transparent: true,
+            opacity: 0.88,
+          });
+          const puffs = [
+            [0, 1.4, 0, 4.2, 3.2, 4.2],
+            [-1.8, 1.2, 1.4, 3.2, 2.8, 3.2],
+            [1.9, 1.3, -1.3, 3.4, 3.0, 3.4],
+            [1.5, 1.1, 1.7, 3.0, 2.6, 3.0],
+            [-1.6, 1.1, -1.6, 3.1, 2.7, 3.1],
+            [0, 2.8, 0, 3.2, 2.2, 3.2],
+          ];
+          for (const [px, py, pz, pw, ph, pd] of puffs) {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), smkMat);
+            box.position.set(px, py, pz);
+            sg.add(box);
+          }
+          fxGroup.add(sg);
+          smokeGroups.set(smk.id, sg);
+        }
+        sg.rotation.y += dt * 0.25;
+      }
+      for (const [id, sg] of smokeGroups) {
+        if (!activeSmokeIds.has(id)) {
+          fxGroup.remove(sg);
+          smokeGroups.delete(id);
         }
       }
 
-      // Send movement state to server at 25Hz
+      // Animate flying 3D bullets
+      for (let i = activeProjectiles.length - 1; i >= 0; i--) {
+        const pr = activeProjectiles[i];
+        const t = (now - pr.bornAt) / pr.flightMs;
+        if (t >= 1) {
+          fxGroup.remove(pr.group);
+          activeProjectiles.splice(i, 1);
+        } else {
+          pr.group.position.lerpVectors(pr.start, pr.end, t);
+        }
+      }
+
+      // Fade vapor tracers / blast cubes
+      for (let i = activeTracers.length - 1; i >= 0; i--) {
+        const tr = activeTracers[i];
+        const age = (now - tr.bornAt) / tr.lifeMs;
+        if (age >= 1) {
+          fxGroup.remove(tr.mesh);
+          tr.mesh.geometry.dispose();
+          (tr.mesh.material as THREE.Material).dispose();
+          activeTracers.splice(i, 1);
+        } else {
+          (tr.mesh.material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - age);
+        }
+      }
+
+      // Animate spinning brass shell casings
+      for (let i = activeShells.length - 1; i >= 0; i--) {
+        const sh = activeShells[i];
+        if (now >= sh.expiresAt) {
+          fxGroup.remove(sh.mesh);
+          activeShells.splice(i, 1);
+          continue;
+        }
+        sh.vy -= 14 * dt;
+        sh.mesh.position.x += sh.vx * dt;
+        sh.mesh.position.y += sh.vy * dt;
+        sh.mesh.position.z += sh.vz * dt;
+        sh.mesh.rotation.x += sh.rx * dt;
+        sh.mesh.rotation.z += sh.rz * dt;
+        if (!sh.bounced && sh.mesh.position.y <= g.y + 0.04) {
+          sh.mesh.position.y = g.y + 0.04;
+          sh.vy = Math.abs(sh.vy) * 0.42;
+          sh.vx *= 0.5;
+          sh.vz *= 0.5;
+          sh.bounced = true;
+        }
+      }
+
+      // Animate impact spark particles
+      for (let i = activeSparks.length - 1; i >= 0; i--) {
+        const sp = activeSparks[i];
+        if (now >= sp.expiresAt) {
+          fxGroup.remove(sp.mesh);
+          (sp.mesh.material as THREE.Material).dispose();
+          activeSparks.splice(i, 1);
+          continue;
+        }
+        sp.vy -= 16 * dt;
+        sp.mesh.position.x += sp.vx * dt;
+        sp.mesh.position.y += sp.vy * dt;
+        sp.mesh.position.z += sp.vz * dt;
+        const left = Math.max(0, (sp.expiresAt - now) / 220);
+        (sp.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, left);
+      }
+
       if (ws.readyState === WebSocket.OPEN && g.myId && now - lastNetSend > 40) {
         lastNetSend = now;
         ws.send(
@@ -1263,20 +2026,24 @@ export function GameArena({
           const cx = rs / 2;
           const cy = rs / 2;
 
-          // Map blocks
           rctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
           for (const b of mDef.blocks) {
             rctx.fillRect(cx + (b.x - b.w / 2) * scale, cy + (b.z - b.d / 2) * scale, b.w * scale, b.d * scale);
           }
 
-          // Sites A & B
+          for (const smk of g.smokes) {
+            rctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+            rctx.beginPath();
+            rctx.arc(cx + smk.x * scale, cy + smk.z * scale, smk.radius * scale, 0, Math.PI * 2);
+            rctx.fill();
+          }
+
           rctx.font = 'bold 10px Chakra Petch, sans-serif';
           rctx.fillStyle = '#F59E0B';
           rctx.fillText('A', cx + mDef.siteA.x * scale - 4, cy + mDef.siteA.z * scale + 3);
           rctx.fillStyle = '#38BDF8';
           rctx.fillText('B', cx + mDef.siteB.x * scale - 4, cy + mDef.siteB.z * scale + 3);
 
-          // Teammates
           for (const rp of g.remotePlayers.values()) {
             if (!rp.alive || rp.team !== g.myTeam) continue;
             rctx.fillStyle = rp.team === 'CT' ? '#38BDF8' : '#F59E0B';
@@ -1285,13 +2052,11 @@ export function GameArena({
             rctx.fill();
           }
 
-          // Bomb if planted
           if (g.bomb.status === 'planted') {
             rctx.fillStyle = '#EF4444';
             rctx.fillRect(cx + g.bomb.x * scale - 3, cy + g.bomb.z * scale - 3, 6, 6);
           }
 
-          // Self arrow
           rctx.save();
           rctx.translate(cx + g.x * scale, cy + g.z * scale);
           rctx.rotate(-g.yaw);
@@ -1317,6 +2082,11 @@ export function GameArena({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       clearInterval(pingInterval);
+      if (hitTimerRef.current) clearTimeout(hitTimerRef.current);
+      if (dmgTimerRef.current) clearTimeout(dmgTimerRef.current);
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (creatorTimerRef.current) clearTimeout(creatorTimerRef.current);
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
       if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
       window.removeEventListener('mousemove', onMouseMove);
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
@@ -1326,32 +2096,246 @@ export function GameArena({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('blur', onBlur);
       ws.close();
       voice.dispose();
+      bulletTipGeo.dispose();
+      bulletCoreGeo.dispose();
+      bulletTailGeo.dispose();
+      shellGeo.dispose();
+      sparkGeo.dispose();
+      impactGeo.dispose();
+      bulletTipMat.dispose();
+      bulletCoreMat.dispose();
+      bulletTailMat.dispose();
+      bulletRedMat.dispose();
+      shellMat.dispose();
+      impactMat.dispose();
+      mfCoreMat.dispose();
+      mfOuterMat.dispose();
       envTex.dispose();
       renderer.dispose();
     };
-  }, [roomId, password, preferredTeam, profile.uid, profile.username, profile.clanTag, profile.mmr, profile.equippedSkins, initWeaponAmmo, switchWeapon, onMatchOver]);
+  }, [roomId, password, preferredTeam, initWeaponAmmo, switchWeapon, safeSend]);
+
+  // Mobile Touch Handlers
+  const handleLookTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (showBuyMenu || showSettings || showControlsEditor || showChatInput) return;
+    const ts = touchStateRef.current;
+    if (ts.lookTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    ts.lookTouchId = t.identifier;
+    ts.lookLastX = t.clientX;
+    ts.lookLastY = t.clientY;
+  };
+
+  const handleLookTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const ts = touchStateRef.current;
+    if (ts.lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === ts.lookTouchId) {
+        const dx = t.clientX - ts.lookLastX;
+        const dy = t.clientY - ts.lookLastY;
+        ts.lookLastX = t.clientX;
+        ts.lookLastY = t.clientY;
+        const g = gameRef.current;
+        const cfg = controlsRef.current;
+        const sens = 0.0045 * cfg.touchLookSensitivity * (g.scoped ? 0.45 : 1);
+        const ySign = cfg.invertY ? -1 : 1;
+        g.yaw -= dx * sens;
+        g.pitch = Math.max(-1.45, Math.min(1.45, g.pitch - dy * sens * ySign));
+        break;
+      }
+    }
+  };
+
+  const handleLookTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const ts = touchStateRef.current;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === ts.lookTouchId) {
+        ts.lookTouchId = null;
+      }
+    }
+  };
+
+  const handleJoyTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const ts = touchStateRef.current;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    ts.joyTouchId = t.identifier;
+    ts.joyOriginX = rect.left + rect.width / 2;
+    ts.joyOriginY = rect.top + rect.height / 2;
+  };
+
+  const handleJoyTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const ts = touchStateRef.current;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === ts.joyTouchId) {
+        const maxR = 38;
+        let dx = t.clientX - ts.joyOriginX;
+        let dy = t.clientY - ts.joyOriginY;
+        const d = Math.hypot(dx, dy);
+        if (d > maxR) {
+          dx = (dx / d) * maxR;
+          dy = (dy / d) * maxR;
+        }
+        ts.moveStrafe = dx / maxR;
+        ts.moveFwd = -dy / maxR;
+        setJoyKnob({ x: dx, y: dy });
+        break;
+      }
+    }
+  };
+
+  const handleJoyTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const ts = touchStateRef.current;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === ts.joyTouchId) {
+        ts.joyTouchId = null;
+        ts.moveFwd = 0;
+        ts.moveStrafe = 0;
+        setJoyKnob({ x: 0, y: 0 });
+      }
+    }
+  };
+
+  const handleMobileAction = (id: MobileControlId, phaseType: 'down' | 'up') => {
+    const g = gameRef.current;
+    const ts = touchStateRef.current;
+    switch (id) {
+      case 'fire':
+        ts.firing = phaseType === 'down';
+        if (phaseType === 'down') g.triggerShotFn?.();
+        break;
+      case 'aim':
+        if (phaseType === 'down') {
+          const w = WEAPONS[g.activeWeapon];
+          if (w.hasScope) {
+            g.scoped = !g.scoped;
+            setScoped(g.scoped);
+            audioFX.playUiTick(1100);
+          }
+        }
+        break;
+      case 'jump':
+        if (phaseType === 'down') ts.jumpRequested = true;
+        break;
+      case 'crouch':
+        if (phaseType === 'down') {
+          ts.crouching = !ts.crouching;
+          setTouchCrouchActive(ts.crouching);
+        }
+        break;
+      case 'reload':
+        if (phaseType === 'down') g.triggerReloadFn?.();
+        break;
+      case 'knife':
+        if (phaseType === 'down') {
+          const melee = g.ownedWeapons.find((w) => WEAPONS[w].slot === 3) || 'knife';
+          switchWeapon(melee);
+        }
+        break;
+      case 'switchWeapon':
+        if (phaseType === 'down' && g.ownedWeapons.length > 1) {
+          const idx = g.ownedWeapons.indexOf(g.activeWeapon);
+          const next = g.ownedWeapons[(idx + 1) % g.ownedWeapons.length];
+          switchWeapon(next);
+        }
+        break;
+      case 'grenade':
+        if (phaseType === 'down') {
+          const grens = g.ownedWeapons.filter((w) => w === 'he' || w === 'smoke' || w === 'flash');
+          if (grens.length > 0) {
+            if (g.activeWeapon === 'he' || g.activeWeapon === 'smoke' || g.activeWeapon === 'flash') {
+              g.triggerShotFn?.();
+            } else {
+              switchWeapon(grens[0]);
+            }
+          }
+        }
+        break;
+      case 'interact':
+        if (phaseType === 'down') {
+          if (g.myTeam === 'T' && g.bomb.status === 'none') {
+            safeSend({ type: 'plant_bomb' });
+          } else if (g.myTeam === 'CT' && g.bomb.status === 'planted') {
+            g.defusingHeld = true;
+            safeSend({ type: 'defuse_start' });
+          }
+        } else if (g.defusingHeld) {
+          g.defusingHeld = false;
+          safeSend({ type: 'defuse_cancel' });
+        }
+        break;
+      case 'buy':
+        if (phaseType === 'down') setShowBuyMenu((v) => !v);
+        break;
+    }
+  };
 
   const speakingPlayers = playersList.filter((p) => p.speaking);
   const ctPlayers = playersList.filter((p) => p.team === 'CT').sort((a, b) => b.kills - a.kills);
   const tPlayers = playersList.filter((p) => p.team === 'T').sort((a, b) => b.kills - a.kills);
 
-  const buyableWeapons: WeaponId[] = ['usp', 'glock', 'deagle', 'mp5', 'p90', 'ak47', 'm4a1', 'awp', 'he'];
+  const buyCategories: Record<'rifles' | 'smg' | 'pistols' | 'utility', WeaponId[]> = {
+    rifles: ['famas', 'galil', 'ak47', 'm4a1', 'aug', 'sg553', 'm249', 'negev', 'scout', 'scar20', 'awp'],
+    smg: ['mac10', 'mp5', 'mp7', 'ump45', 'bizon', 'p90', 'nova', 'xm1014'],
+    pistols: ['usp', 'glock', 'dualies', 'cz75', 'fiveseven', 'deagle'],
+    utility: ['he', 'smoke', 'flash'],
+  };
+
+  const keysCfg = controlsSettings.pcKeys;
+  const mobileLayout = controlsSettings.mobileLayout;
 
   return (
     <div className="fixed inset-0 bg-[#0B0E14] select-none overflow-hidden">
       {/* Isolated WebGL Mount Container */}
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Red Damage Vignette */}
-      {damageFlash && (
-        <div className="pointer-events-none fixed inset-0 border-[18px] border-red-600/50 bg-red-600/15 transition-opacity" />
+      {/* Mobile Touch Aim Surface (right/center open space) */}
+      {showMobileHud && connected && !showBuyMenu && !showSettings && !showControlsEditor && !showChatInput && (
+        <div
+          onTouchStart={handleLookTouchStart}
+          onTouchMove={handleLookTouchMove}
+          onTouchEnd={handleLookTouchEnd}
+          onTouchCancel={handleLookTouchEnd}
+          className="fixed inset-0 z-10 touch-none"
+        />
       )}
 
-      {/* AWP Sniper Scope Overlay */}
+      {/* Flashbang Whiteout Overlay */}
+      {flashBlindOpacity > 0 && (
+        <div
+          className="pointer-events-none fixed inset-0 z-30 bg-white"
+          style={{ opacity: Math.min(0.98, flashBlindOpacity) }}
+        />
+      )}
+
+      {/* Red Damage Vignette & Directional Hit Indicator */}
+      {damageFlash && (
+        <div className="pointer-events-none fixed inset-0 z-20 border-[14px] border-red-600/40 bg-red-600/10 transition-opacity" />
+      )}
+      {damageFlash && damageDirDeg !== null && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
+          <div
+            className="relative w-56 h-56"
+            style={{ transform: `rotate(${damageDirDeg}deg)` }}
+          >
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-3 rounded-full bg-gradient-to-b from-red-500 to-red-600/20 shadow-[0_0_16px_rgba(239,68,68,0.9)]" />
+          </div>
+        </div>
+      )}
+
+      {/* AWP / Scope Overlay */}
       {scoped && (
-        <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
           <div className="w-full h-full bg-black/75 flex items-center justify-center">
             <div className="relative w-[70vh] h-[70vh] rounded-full border-4 border-black bg-transparent shadow-[0_0_0_100vmax_rgba(0,0,0,0.94)]">
               <div className="absolute inset-x-0 top-1/2 h-[1.5px] bg-black/90" />
@@ -1362,14 +2346,42 @@ export function GameArena({
         </div>
       )}
 
-      {/* Dynamic Center Crosshair & Hitmarker */}
+      {/* Dynamic Center Crosshair, Hitmarker & Reload Progress */}
       {!scoped && alive && (
-        <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
-          <div className="relative w-8 h-8 flex items-center justify-center">
-            <div className="absolute w-2.5 h-[2px] -left-0.5" style={{ backgroundColor: crosshairColor }} />
-            <div className="absolute w-2.5 h-[2px] -right-0.5" style={{ backgroundColor: crosshairColor }} />
-            <div className="absolute h-2.5 w-[2px] -top-0.5" style={{ backgroundColor: crosshairColor }} />
-            <div className="absolute h-2.5 w-[2px] -bottom-0.5" style={{ backgroundColor: crosshairColor }} />
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+          <div className="relative w-10 h-10 flex items-center justify-center">
+            <div
+              className="absolute h-[2px]"
+              style={{
+                width: controlsSettings.crosshairSize,
+                left: `calc(50% - ${controlsSettings.crosshairSize + 3}px)`,
+                backgroundColor: controlsSettings.crosshairColor,
+              }}
+            />
+            <div
+              className="absolute h-[2px]"
+              style={{
+                width: controlsSettings.crosshairSize,
+                right: `calc(50% - ${controlsSettings.crosshairSize + 3}px)`,
+                backgroundColor: controlsSettings.crosshairColor,
+              }}
+            />
+            <div
+              className="absolute w-[2px]"
+              style={{
+                height: controlsSettings.crosshairSize,
+                top: `calc(50% - ${controlsSettings.crosshairSize + 3}px)`,
+                backgroundColor: controlsSettings.crosshairColor,
+              }}
+            />
+            <div
+              className="absolute w-[2px]"
+              style={{
+                height: controlsSettings.crosshairSize,
+                bottom: `calc(50% - ${controlsSettings.crosshairSize + 3}px)`,
+                backgroundColor: controlsSettings.crosshairColor,
+              }}
+            />
             {hitMarker !== 'none' && (
               <div
                 className={`absolute w-5 h-5 rotate-45 border-2 ${
@@ -1377,29 +2389,71 @@ export function GameArena({
                 }`}
               />
             )}
+            {reloading && (
+              <div className="absolute -bottom-6 w-20 h-1.5 rounded-full bg-slate-900/90 border border-white/20 overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-[width] duration-75"
+                  style={{ width: `${Math.round(reloadProgress * 100)}%` }}
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
 
+      {/* Killstreak / Headshot Callout */}
+      {killCallout && (
+        <div className="pointer-events-none fixed top-28 left-1/2 -translate-x-1/2 z-20">
+          <div
+            className={`px-4 py-1 rounded font-display font-bold text-xs tracking-widest uppercase shadow-lg border ${
+              killCallout.head
+                ? 'bg-red-600/90 text-white border-amber-300'
+                : 'bg-slate-900/90 text-amber-300 border-amber-500/50'
+            }`}
+          >
+            {killCallout.text}
+          </div>
+        </div>
+      )}
+
+      {/* Portrait Mobile Hint */}
+      {device.formFactor === 'mobile' && device.orientation === 'portrait' && !dismissPortraitHint && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 bg-[#121721]/95 border border-sky-400/50 text-sky-200 px-3.5 py-2 rounded-lg text-xs flex items-center gap-2 shadow-xl">
+          <RotateCw className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>Gira tu teléfono en horizontal para apuntar mejor</span>
+          <button
+            onClick={() => setDismissPortraitHint(true)}
+            className="text-slate-400 hover:text-white p-0.5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top-Left Tactical Radar & Server Info */}
-      <div className="fixed top-4 left-4 z-10 flex flex-col gap-2 pointer-events-none">
-        <div className="relative border border-white/15 bg-[#0B0E14]/80 rounded-lg overflow-hidden">
-          <canvas ref={radarCanvasRef} width={152} height={152} className="block" />
+      <div className="fixed top-3 left-3 z-20 flex flex-col gap-2 pointer-events-none">
+        <div className="relative border border-white/15 bg-[#0B0E14]/85 rounded-lg overflow-hidden">
+          <canvas
+            ref={radarCanvasRef}
+            width={device.formFactor === 'mobile' ? 112 : device.formFactor === 'tablet' ? 136 : 152}
+            height={device.formFactor === 'mobile' ? 112 : device.formFactor === 'tablet' ? 136 : 152}
+            className="block"
+          />
           <div className="px-2 py-1 text-[11px] font-mono-num text-slate-300 border-t border-white/10 flex items-center justify-between">
-            <span className="truncate max-w-[100px]">{MAPS[mapId].name}</span>
+            <span className="truncate max-w-[92px]">{MAPS[mapId].name}</span>
             <span className="text-emerald-400">{pingMs}ms</span>
           </div>
         </div>
       </div>
 
       {/* Top-Center Match Score & Round Timer */}
-      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-1.5">
+      <div className="fixed top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5">
         <div className="flex items-center bg-[#121721]/90 border border-white/15 rounded-lg overflow-hidden shadow-lg">
-          <div className="px-4 py-1.5 bg-sky-500/20 border-r border-white/10 text-center">
+          <div className="px-3.5 py-1 bg-sky-500/20 border-r border-white/10 text-center">
             <div className="text-[10px] text-sky-300 font-semibold">CT</div>
-            <div className="text-xl font-display font-bold text-white font-mono-num">{roundCT}</div>
+            <div className="text-lg sm:text-xl font-display font-bold text-white font-mono-num">{roundCT}</div>
           </div>
-          <div className="px-5 py-1.5 text-center min-w-[92px]">
+          <div className="px-4 py-1 text-center min-w-[84px]">
             {bombStatus === 'planted' ? (
               <div className="flex flex-col items-center text-red-400">
                 <Bomb className="w-4 h-4 mb-0.5" />
@@ -1408,20 +2462,31 @@ export function GameArena({
             ) : (
               <>
                 <div className="text-[10px] text-slate-400 uppercase">{phase === 'freeze' ? 'Compra' : mode}</div>
-                <div className="text-xl font-display font-bold text-amber-400 font-mono-num">
+                <div className="text-lg sm:text-xl font-display font-bold text-amber-400 font-mono-num">
                   {Math.floor(timeLeftSec / 60)}:{String(timeLeftSec % 60).padStart(2, '0')}
                 </div>
               </>
             )}
           </div>
-          <div className="px-4 py-1.5 bg-amber-500/20 border-l border-white/10 text-center">
+          <div className="px-3.5 py-1 bg-amber-500/20 border-l border-white/10 text-center">
             <div className="text-[10px] text-amber-300 font-semibold">T</div>
-            <div className="text-xl font-display font-bold text-white font-mono-num">{roundT}</div>
+            <div className="text-lg sm:text-xl font-display font-bold text-white font-mono-num">{roundT}</div>
           </div>
         </div>
 
+        {mode === 'gungame' && (
+          <div className="px-3 py-0.5 rounded bg-[#0B0E14]/90 border border-sky-400/40 text-sky-300 text-[11px] font-display font-bold">
+            Carrera Armamento · Nivel {Math.min(gunGameLevel + 1, GUN_GAME_ORDER.length)}/{GUN_GAME_ORDER.length}
+          </div>
+        )}
+
+        {creatorAnnouncement && (
+          <div className="px-5 py-2 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-black font-display font-bold text-xs sm:text-sm tracking-wide rounded-md shadow-xl border border-white/40">
+            [CREADOR] {creatorAnnouncement}
+          </div>
+        )}
         {roundBanner && (
-          <div className="px-5 py-2 bg-[#0B0E14]/95 border border-amber-500/60 text-amber-300 font-display font-bold text-sm tracking-wide rounded-md">
+          <div className="px-5 py-2 bg-[#0B0E14]/95 border border-amber-500/60 text-amber-300 font-display font-bold text-xs sm:text-sm tracking-wide rounded-md">
             {roundBanner}
           </div>
         )}
@@ -1433,45 +2498,64 @@ export function GameArena({
       </div>
 
       {/* Top-Right Killfeed & Action Buttons */}
-      <div className="fixed top-4 right-4 z-10 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-2">
+      <div className="fixed top-3 right-3 z-20 flex flex-col items-end gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={toggleVoice}
-            className={`px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
               micStatus === 'ready'
                 ? isSpeaking
                   ? 'bg-emerald-500 text-black border-emerald-400'
                   : 'bg-[#121721]/90 text-emerald-400 border-emerald-500/40'
                 : 'bg-[#121721]/90 text-slate-300 border-white/15 hover:border-amber-500/50'
             }`}
-            title="Activar/Desactivar Chat de Voz"
           >
             {micStatus === 'ready' ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-            <span>{micStatus === 'ready' ? (pttMode ? 'Voz [V]' : 'Voz Activa') : 'Activar Voz'}</span>
+            <span className="hidden sm:inline">
+              {micStatus === 'ready' ? (pttMode ? `Voz [${formatKeyCode(keysCfg.voice)}]` : 'Voz Activa') : 'Voz'}
+            </span>
+          </button>
+
+          {mode !== 'gungame' && (
+            <button
+              onClick={() => setShowBuyMenu((v) => !v)}
+              className="px-2.5 sm:px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 bg-[#121721]/90 text-amber-400 border border-white/15 hover:border-amber-500/50"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Tienda [{formatKeyCode(keysCfg.buy)}]</span>
+            </button>
+          )}
+
+          <button
+            onClick={() => setShowScoreboard((v) => !v)}
+            className="p-1.5 rounded bg-[#121721]/90 text-slate-300 border border-white/15 hover:text-white"
+            title="Marcador [Tab]"
+          >
+            <Users className="w-4 h-4" />
           </button>
 
           <button
-            onClick={() => setShowBuyMenu((v) => !v)}
-            className="px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 bg-[#121721]/90 text-amber-400 border border-white/15 hover:border-amber-500/50"
+            onClick={() => setShowChatInput((v) => !v)}
+            className="p-1.5 rounded bg-[#121721]/90 text-slate-300 border border-white/15 hover:text-white"
+            title="Chat [Enter]"
           >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            <span>Tienda [B]</span>
+            <MessageSquare className="w-4 h-4" />
           </button>
 
           <button
             onClick={() => setShowSettings((v) => !v)}
             className="p-1.5 rounded bg-[#121721]/90 text-slate-300 border border-white/15 hover:text-white"
-            title="Ajustes"
+            title="Ajustes y Controles"
           >
             <Settings className="w-4 h-4" />
           </button>
 
           <button
             onClick={onExit}
-            className="px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 bg-red-950/80 text-red-300 border border-red-500/30 hover:bg-red-900"
+            className="px-2.5 sm:px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 bg-red-950/80 text-red-300 border border-red-500/30 hover:bg-red-900"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Salir</span>
+            <span className="hidden sm:inline">Salir</span>
           </button>
         </div>
 
@@ -1479,14 +2563,16 @@ export function GameArena({
           {killFeed.map((kf) => (
             <div
               key={kf.id}
-              className="px-2.5 py-1 rounded bg-[#0B0E14]/85 border border-white/10 text-xs flex items-center gap-2"
+              className="px-2.5 py-1 rounded bg-[#0B0E14]/85 border border-white/10 text-xs flex items-center gap-1.5"
             >
+              {kf.attackerIsCreator && <CreatorBadge compact />}
               <span className={kf.attackerTeam === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {kf.attackerName}
               </span>
               <span className="text-slate-400 text-[11px]">
                 [{WEAPONS[kf.weaponId].name}]{kf.headshot ? ' HS' : ''}
               </span>
+              {kf.victimIsCreator && <CreatorBadge compact />}
               <span className={kf.victimTeam === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {kf.victimName}
               </span>
@@ -1496,7 +2582,7 @@ export function GameArena({
       </div>
 
       {/* Bottom-Left Health, Armor, Money & Voice Activity */}
-      <div className="fixed bottom-4 left-4 z-10 flex flex-col gap-2 pointer-events-none">
+      <div className="fixed bottom-3 left-3 z-20 flex flex-col gap-2 pointer-events-none">
         {(speakingPlayers.length > 0 || isSpeaking) && (
           <div className="flex flex-col gap-1">
             {isSpeaking && (
@@ -1517,46 +2603,46 @@ export function GameArena({
           </div>
         )}
 
-        {/* Chat Feed */}
         <div className="flex flex-col gap-1 max-w-xs">
           {chatMessages.map((c) => (
-            <div key={c.id} className="px-2 py-0.5 rounded bg-[#0B0E14]/75 text-xs">
-              <span className="text-slate-400 mr-1">{c.scope === 'team' ? '[EQUIPO]' : '[TODOS]'}</span>
+            <div key={c.id} className="px-2 py-0.5 rounded bg-[#0B0E14]/75 text-xs flex flex-wrap items-center gap-1">
+              <span className="text-slate-400">{c.scope === 'team' ? '[EQUIPO]' : '[TODOS]'}</span>
+              {c.senderIsCreator && <CreatorBadge compact />}
               <span className={c.team === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {c.senderName}:
-              </span>{' '}
+              </span>
               <span className="text-slate-100">{c.text}</span>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-lg bg-[#121721]/90 border border-white/15">
+        <div className="flex items-center gap-3 px-4 py-2 rounded-lg bg-[#101520]/95 border border-white/15 shadow-[0_6px_20px_rgba(0,0,0,0.45)]">
           <div>
-            <div className="text-[10px] text-slate-400">SALUD</div>
-            <div className={`text-2xl font-display font-bold font-mono-num ${hp > 35 ? 'text-white' : 'text-red-500'}`}>
+            <div className="text-[10px] text-slate-400 tracking-wider">SALUD</div>
+            <div className={`text-xl sm:text-2xl font-display font-bold font-mono-num ${hp > 35 ? 'text-white' : 'text-red-500'}`}>
               {hp}
             </div>
           </div>
-          <div className="w-px h-8 bg-white/10" />
+          <div className="w-px h-7 bg-white/10" />
           <div className="flex items-center gap-1.5">
             <Shield className={`w-4 h-4 ${helmet ? 'text-sky-400' : 'text-slate-400'}`} />
-            <div className="text-xl font-display font-bold text-slate-200 font-mono-num">{armor}</div>
+            <div className="text-lg sm:text-xl font-display font-bold text-slate-200 font-mono-num">{armor}</div>
           </div>
-          <div className="w-px h-8 bg-white/10" />
-          <div className="text-xl font-display font-bold text-emerald-400 font-mono-num">${money}</div>
+          <div className="w-px h-7 bg-white/10" />
+          <div className="text-lg sm:text-xl font-display font-bold text-emerald-400 font-mono-num">${money}</div>
         </div>
       </div>
 
       {/* Bottom-Right Weapon & Ammo */}
-      <div className="fixed bottom-4 right-4 z-10 flex flex-col items-end gap-2 pointer-events-none">
-        <div className="flex items-center gap-1.5">
+      <div className="fixed bottom-3 right-3 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+        <div className="hidden sm:flex items-center gap-1.5 flex-wrap justify-end max-w-md">
           {ownedWeapons.map((wId) => (
             <div
               key={wId}
-              className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+              className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
                 activeWeapon === wId
-                  ? 'bg-amber-500 text-black border-amber-400'
-                  : 'bg-[#121721]/85 text-slate-300 border-white/10'
+                  ? 'bg-amber-500 text-black border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+                  : 'bg-[#101520]/90 text-slate-300 border-white/10'
               }`}
             >
               {WEAPONS[wId].slot}. {WEAPONS[wId].name}
@@ -1564,23 +2650,105 @@ export function GameArena({
           ))}
         </div>
 
-        <div className="px-4 py-2.5 rounded-lg bg-[#121721]/90 border border-white/15 flex items-baseline gap-2">
-          <span className="text-xs text-amber-400 font-semibold mr-2">{WEAPONS[activeWeapon].name}</span>
-          {activeWeapon === 'knife' ? (
+        <div className="px-4 py-2 rounded-lg bg-[#101520]/95 border border-white/15 shadow-[0_6px_20px_rgba(0,0,0,0.45)] flex items-baseline gap-2">
+          <span className="text-xs text-amber-400 font-semibold mr-1">{WEAPONS[activeWeapon].name}</span>
+          {WEAPONS[activeWeapon].slot === 3 ? (
             <span className="text-lg font-display font-bold text-slate-200">∞</span>
           ) : reloading ? (
             <span className="text-sm font-display font-bold text-amber-400">RECARGANDO...</span>
           ) : (
             <>
-              <span className="text-2xl font-display font-bold text-white font-mono-num">{ammoInMag}</span>
+              <span className="text-xl sm:text-2xl font-display font-bold text-white font-mono-num">{ammoInMag}</span>
               <span className="text-sm text-slate-400 font-mono-num">/ {ammoReserve}</span>
             </>
           )}
         </div>
       </div>
 
-      {/* Click-to-Lock Prompt when unlocked and no modal open */}
-      {connected && !pointerLocked && !showBuyMenu && !showSettings && !showChatInput && !matchBanner && (
+      {/* Draggable-Customized Mobile Touch Controls Overlay */}
+      {showMobileHud && connected && !showBuyMenu && !showSettings && !showControlsEditor && !showChatInput && !matchBanner && (
+        <div className="fixed inset-0 z-20 pointer-events-none">
+          {/* Virtual Joystick */}
+          {mobileLayout.joystick.visible && (
+            <div
+              onTouchStart={handleJoyTouchStart}
+              onTouchMove={handleJoyTouchMove}
+              onTouchEnd={handleJoyTouchEnd}
+              onTouchCancel={handleJoyTouchEnd}
+              style={{
+                left: `${mobileLayout.joystick.x}%`,
+                top: `${mobileLayout.joystick.y}%`,
+                transform: `translate(-50%, -50%) scale(${mobileLayout.joystick.scale})`,
+                opacity: mobileLayout.joystick.opacity,
+              }}
+              className="pointer-events-auto absolute w-28 h-28 rounded-full bg-slate-900/55 border-2 border-white/25 flex items-center justify-center touch-none"
+            >
+              <div
+                style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
+                className="w-12 h-12 rounded-full bg-amber-500/85 border-2 border-white shadow-lg"
+              />
+            </div>
+          )}
+
+          {/* Action Touch Buttons */}
+          {(
+            [
+              { id: 'fire', label: 'DISPARO', cls: 'w-16 h-16 bg-amber-500/85 text-black border-white font-bold' },
+              { id: 'aim', label: 'MIRA', cls: 'w-12 h-12 bg-slate-900/80 text-sky-300 border-sky-400/50' },
+              { id: 'jump', label: 'SALTAR', cls: 'w-12 h-12 bg-slate-900/80 text-white border-white/25' },
+              {
+                id: 'crouch',
+                label: 'AGACHAR',
+                cls: `w-12 h-12 border-white/25 ${touchCrouchActive ? 'bg-sky-500 text-black' : 'bg-slate-900/80 text-white'}`,
+              },
+              { id: 'reload', label: 'RECARGA', cls: 'w-12 h-12 bg-slate-900/80 text-amber-300 border-white/25' },
+              { id: 'knife', label: 'CUCHILLO', cls: 'w-11 h-11 bg-slate-900/80 text-slate-200 border-white/25' },
+              { id: 'switchWeapon', label: 'ARMA', cls: 'w-11 h-11 bg-slate-900/80 text-slate-200 border-white/25' },
+              { id: 'grenade', label: 'GRANADA', cls: 'w-11 h-11 bg-slate-900/80 text-emerald-300 border-emerald-400/40' },
+              { id: 'interact', label: 'C4 [E]', cls: 'w-12 h-12 bg-red-600/80 text-white border-red-300' },
+              { id: 'buy', label: 'TIENDA', cls: 'w-11 h-11 bg-slate-900/80 text-amber-400 border-amber-500/40' },
+            ] as Array<{ id: MobileControlId; label: string; cls: string }>
+          ).map((btn) => {
+            const cfg = mobileLayout[btn.id];
+            if (!cfg.visible) return null;
+            if (btn.id === 'buy' && mode === 'gungame') return null;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  handleMobileAction(btn.id, 'down');
+                }}
+                onTouchEnd={(e) => {
+                  e.stopPropagation();
+                  handleMobileAction(btn.id, 'up');
+                }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  handleMobileAction(btn.id, 'down');
+                }}
+                onMouseUp={(e) => {
+                  e.stopPropagation();
+                  handleMobileAction(btn.id, 'up');
+                }}
+                style={{
+                  left: `${cfg.x}%`,
+                  top: `${cfg.y}%`,
+                  transform: `translate(-50%, -50%) scale(${cfg.scale})`,
+                  opacity: cfg.opacity,
+                }}
+                className={`pointer-events-auto absolute rounded-full border-2 flex items-center justify-center text-[10px] font-display font-bold shadow-lg active:scale-95 touch-none ${btn.cls}`}
+              >
+                {btn.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Desktop Click-to-Lock Prompt (only when NOT in mobile mode) */}
+      {!showMobileHud && connected && !pointerLocked && !showBuyMenu && !showSettings && !showControlsEditor && !showChatInput && !matchBanner && (
         <div
           onClick={() => mountRef.current?.querySelector('canvas')?.requestPointerLock?.()}
           className="fixed inset-0 z-20 flex items-center justify-center bg-black/45 cursor-pointer"
@@ -1592,15 +2760,20 @@ export function GameArena({
               Haz clic en cualquier lugar para apuntar y disparar.
             </p>
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-400 text-left bg-[#0B0E14] p-3 rounded-lg border border-white/10">
-              <span>WASD · Moverse</span>
-              <span>Clic Izq · Disparar</span>
-              <span>Clic Der · Mira AWP</span>
-              <span>R · Recargar</span>
-              <span>1 / 2 / 3 / 4 · Armas</span>
-              <span>B · Tienda CS</span>
-              <span>E · Plantar / Desactivar</span>
-              <span>V · Chat de Voz</span>
-              <span>F · Inspeccionar Skin</span>
+              <span>
+                {formatKeyCode(keysCfg.forward)}/{formatKeyCode(keysCfg.left)}/{formatKeyCode(keysCfg.backward)}/
+                {formatKeyCode(keysCfg.right)} · Moverse
+              </span>
+              <span>Clic Izq · Disparar / Lanzar</span>
+              <span>Clic Der · Mira / Zoom</span>
+              <span>{formatKeyCode(keysCfg.reload)} · Recargar</span>
+              <span>
+                {formatKeyCode(keysCfg.slot1)}-{formatKeyCode(keysCfg.slot6)} · Armas/Granadas
+              </span>
+              <span>{formatKeyCode(keysCfg.buy)} · Tienda CS</span>
+              <span>{formatKeyCode(keysCfg.interact)} · Plantar / Desactivar</span>
+              <span>{formatKeyCode(keysCfg.voice)} · Chat de Voz</span>
+              <span>{formatKeyCode(keysCfg.inspect)} · Inspeccionar Skin</span>
               <span>Tab · Marcador</span>
             </div>
           </div>
@@ -1614,11 +2787,11 @@ export function GameArena({
         </div>
       )}
 
-      {/* Buy Menu [B] */}
+      {/* Categorized Tactical Buy Menu [B] */}
       {showBuyMenu && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-3xl bg-[#121721] border border-white/15 rounded-xl p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+          <div className="w-full max-w-3xl bg-[#121721] border border-white/15 rounded-xl p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
               <div>
                 <h2 className="text-xl font-display font-bold text-white">Armería Táctica de Partida</h2>
                 <p className="text-xs text-slate-400">
@@ -1630,43 +2803,74 @@ export function GameArena({
                 onClick={() => setShowBuyMenu(false)}
                 className="px-4 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
               >
-                Cerrar [B]
+                Cerrar [{formatKeyCode(keysCfg.buy)}]
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-              {buyableWeapons.map((wId) => {
+            <div className="flex flex-wrap gap-2 mb-4">
+              {[
+                { id: 'rifles' as const, label: 'Rifles, Ametralladoras y Francotiradores' },
+                { id: 'smg' as const, label: 'Subfusiles y Escopetas' },
+                { id: 'pistols' as const, label: 'Pistolas' },
+                { id: 'utility' as const, label: 'Granadas (Humo, Flash, HE)' },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => setBuyTab(cat.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    buyTab === cat.id
+                      ? 'bg-amber-500 text-black'
+                      : 'bg-[#0B0E14] text-slate-300 border border-white/10 hover:text-white'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+              {buyCategories[buyTab].map((wId) => {
                 const w = WEAPONS[wId];
                 const canAfford = money >= w.price;
                 const alreadyOwned = ownedWeapons.includes(wId);
                 return (
                   <button
                     key={wId}
-                    disabled={!canAfford}
+                    disabled={!canAfford || alreadyOwned}
                     onClick={() => buyItem(wId)}
-                    className={`p-3 rounded-lg border text-left transition-colors ${
+                    className={`p-3 rounded-lg border text-left transition-all ${
                       alreadyOwned
-                        ? 'bg-amber-500/15 border-amber-500/60'
+                        ? 'bg-amber-500/15 border-amber-500/70 shadow-[0_0_15px_rgba(245,158,11,0.12)]'
                         : canAfford
-                        ? 'bg-[#0B0E14] border-white/10 hover:border-amber-500/50'
+                        ? 'bg-[#0B0E14] border-white/10 hover:border-amber-500/60 hover:bg-[#131926]'
                         : 'bg-[#0B0E14]/40 border-white/5 opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-sm font-display font-bold text-white">{w.name}</span>
-                      <span className="text-xs font-mono-num text-emerald-400 font-bold">${w.price}</span>
+                      <span className={`text-xs font-mono-num font-bold ${alreadyOwned ? 'text-amber-300' : 'text-emerald-400'}`}>
+                        {alreadyOwned ? 'Equipada' : `$${w.price}`}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      {w.category} · Daño {w.damage}
+                    <div className="text-[11px] text-slate-400 mb-2">
+                      {w.category} · {w.damage > 0 ? `Daño ${w.damage}${w.pellets ? `x${w.pellets}` : ''} · ${w.magSize} balas` : 'Utilidad Táctica'}
                     </div>
+                    {w.damage > 0 && (
+                      <div className="h-1 w-full bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-amber-400"
+                          style={{ width: `${Math.min(100, Math.round((w.damage * (w.pellets ? 2 : 1)) / 1.15))}%` }}
+                        />
+                      </div>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-white/10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/10">
               <button
-                disabled={money < 650}
+                disabled={money < 650 || armor >= 100}
                 onClick={() => buyItem('kevlar')}
                 className="p-3 rounded-lg bg-[#0B0E14] border border-white/10 hover:border-sky-400/50 disabled:opacity-40 flex items-center justify-between"
               >
@@ -1674,7 +2878,7 @@ export function GameArena({
                 <span className="text-xs font-mono-num text-emerald-400 font-bold">$650</span>
               </button>
               <button
-                disabled={money < 1000}
+                disabled={money < 1000 || (helmet && armor >= 100)}
                 onClick={() => buyItem('helmet')}
                 className="p-3 rounded-lg bg-[#0B0E14] border border-white/10 hover:border-sky-400/50 disabled:opacity-40 flex items-center justify-between"
               >
@@ -1688,13 +2892,27 @@ export function GameArena({
 
       {/* Scoreboard [Tab] */}
       {showScoreboard && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-3xl bg-[#121721]/95 border border-white/15 rounded-xl p-5 shadow-2xl">
+        <div
+          onClick={() => setShowScoreboard(false)}
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl bg-[#121721]/95 border border-white/15 rounded-xl p-5 shadow-2xl"
+          >
             <div className="flex items-center justify-between mb-4 pb-2 border-b border-white/10">
               <span className="font-display font-bold text-lg text-white">{roomName}</span>
-              <span className="text-xs text-slate-400 font-mono-num">
-                CT {roundCT} — {roundT} T · Ping {pingMs}ms
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-slate-400 font-mono-num">
+                  CT {roundCT} — {roundT} T · Ping {pingMs}ms
+                </span>
+                <button
+                  onClick={() => setShowScoreboard(false)}
+                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1710,16 +2928,17 @@ export function GameArena({
                       const isMuted = voiceRef.current?.isPeerMuted(p.id);
                       return (
                         <div key={p.id} className="flex items-center justify-between text-xs py-1 border-b border-white/5 last:border-0">
-                          <div className="flex items-center gap-2 truncate">
+                          <div className="flex items-center gap-1.5 truncate">
                             <span className="text-[10px] font-semibold" style={{ color: rank.color }}>
                               {rank.name}
                             </span>
+                            {p.isCreator && <CreatorBadge compact />}
                             <span className={`truncate ${p.alive ? 'text-white' : 'text-slate-500 line-through'}`}>
                               {p.clanTag ? `[${p.clanTag}] ` : ''}
                               {p.name}
                             </span>
                           </div>
-                          <div className="flex items-center gap-3 font-mono-num text-slate-300 shrink-0">
+                          <div className="flex items-center gap-2.5 font-mono-num text-slate-300 shrink-0">
                             <span>
                               {p.kills}/{p.deaths}
                             </span>
@@ -1730,6 +2949,31 @@ export function GameArena({
                                 title="Silenciar jugador"
                               >
                                 {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5" />}
+                              </button>
+                            )}
+                            {isCreatorProfile(profile) && !p.isBot && p.id !== myId && !p.isCreator && (
+                              <button
+                                onClick={async () => {
+                                  const token = await getAuthIdToken();
+                                  if (!token) return;
+                                  await fetch('/api/creator/action', {
+                                    method: 'POST',
+                                    headers: {
+                                      'Content-Type': 'application/json',
+                                      Authorization: `Bearer ${token}`,
+                                    },
+                                    body: JSON.stringify({
+                                      action: 'ban',
+                                      targetId: p.id,
+                                      targetName: p.name,
+                                      reason: 'Expulsado desde partida por el Creador',
+                                    }),
+                                  });
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-red-600/30 border border-red-500/40 text-red-300 hover:bg-red-600/50 text-[10px] font-bold pointer-events-auto"
+                                title="Banear jugador de la sala"
+                              >
+                                Ban
                               </button>
                             )}
                           </div>
@@ -1770,38 +3014,94 @@ export function GameArena({
       )}
 
       {/* Settings Modal */}
-      {showSettings && (
+      {showSettings && !showControlsEditor && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md bg-[#121721] border border-white/15 rounded-xl p-6 space-y-4">
-            <h3 className="text-lg font-display font-bold text-white">Ajustes de Combate y Voz</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-display font-bold text-white">Ajustes de Combate y Voz</h3>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[11px] text-sky-300 font-semibold">
+                {device.formFactor === 'mobile' ? (
+                  <Smartphone className="w-3 h-3" />
+                ) : device.formFactor === 'tablet' ? (
+                  <Tablet className="w-3 h-3" />
+                ) : (
+                  <Monitor className="w-3 h-3" />
+                )}
+                {device.label}
+              </span>
+            </div>
+
+            <div className="text-[11px] text-slate-400 bg-[#0B0E14] px-3 py-2 rounded-lg border border-white/10 flex items-center justify-between">
+              <span>
+                Pantalla {device.viewportWidth}×{device.viewportHeight} · Entrada{' '}
+                {device.activeInput === 'touch' ? 'Táctil' : 'Ratón/Teclado'}
+              </span>
+              <span className="text-emerald-400 font-semibold">
+                Gráficos{' '}
+                {device.performanceTier === 'high'
+                  ? 'Alto'
+                  : device.performanceTier === 'balanced'
+                  ? 'Equilibrado'
+                  : 'Fluido'}
+              </span>
+            </div>
 
             <div>
               <label className="text-xs text-slate-400 block mb-1">
-                Sensibilidad del Ratón ({sensitivity.toFixed(1)}x)
+                Sensibilidad del Ratón ({controlsSettings.mouseSensitivity.toFixed(2)}x)
               </label>
               <input
                 type="range"
-                min="0.3"
-                max="2.5"
-                step="0.1"
-                value={sensitivity}
-                onChange={(e) => setSensitivity(Number(e.target.value))}
+                min="0.25"
+                max="3.0"
+                step="0.05"
+                value={controlsSettings.mouseSensitivity}
+                onChange={(e) => onUpdateControls({ ...controlsSettings, mouseSensitivity: Number(e.target.value) })}
                 className="w-full accent-amber-500"
               />
             </div>
 
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Color de Mira</label>
-              <div className="flex gap-2">
-                {['#22D3EE', '#22C55E', '#F59E0B', '#EF4444', '#FFFFFF'].map((c) => (
+              <label className="text-xs text-slate-400 block mb-1">Controles Móviles en Pantalla</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'auto' as const, label: 'Automático' },
+                  { id: 'always' as const, label: 'Siempre' },
+                  { id: 'off' as const, label: 'Solo PC' },
+                ].map((opt) => (
                   <button
-                    key={c}
-                    onClick={() => setCrosshairColor(c)}
-                    className={`w-7 h-7 rounded border-2 ${crosshairColor === c ? 'border-white' : 'border-transparent'}`}
-                    style={{ backgroundColor: c }}
-                  />
+                    key={opt.id}
+                    onClick={() => onUpdateControls({ ...controlsSettings, mobileMode: opt.id })}
+                    className={`py-1.5 rounded text-xs font-semibold border ${
+                      controlsSettings.mobileMode === opt.id
+                        ? 'bg-amber-500/20 border-amber-500 text-amber-300'
+                        : 'bg-[#0B0E14] border-white/10 text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
                 ))}
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => setShowControlsEditor(true)}
+                className="py-2.5 px-3 rounded-lg bg-[#0B0E14] border border-amber-500/40 hover:border-amber-400 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>Controles</span>
+              </button>
+              <button
+                onClick={() => {
+                  safeSend({ type: 'switch_team' });
+                  setShowSettings(false);
+                }}
+                className="py-2.5 px-3 rounded-lg bg-[#0B0E14] border border-sky-400/40 hover:border-sky-300 text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Repeat className="w-3.5 h-3.5 shrink-0" />
+                <span>Ir a {myTeam === 'CT' ? 'Terroristas' : 'CT'}</span>
+              </button>
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-white/10">
@@ -1814,7 +3114,7 @@ export function GameArena({
                 }}
                 className="px-3 py-1.5 rounded bg-slate-800 text-xs font-semibold text-amber-400"
               >
-                {pttMode ? 'Pulsar para hablar [V]' : 'Micrófono Abierto'}
+                {pttMode ? `Pulsar [${formatKeyCode(keysCfg.voice)}]` : 'Micrófono Abierto'}
               </button>
             </div>
 
@@ -1840,6 +3140,19 @@ export function GameArena({
                 Volver a la Partida
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Interactive Controls Editor Overlay in Match */}
+      {showControlsEditor && (
+        <div className="fixed inset-0 z-40 bg-[#0B0E14]/95 overflow-y-auto p-4 sm:p-8">
+          <div className="max-w-5xl mx-auto">
+            <ControlsEditor
+              settings={controlsSettings}
+              onChange={onUpdateControls}
+              onClose={() => setShowControlsEditor(false)}
+            />
           </div>
         </div>
       )}

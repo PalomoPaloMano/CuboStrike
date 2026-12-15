@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PackageOpen, Check, Lock, Sparkles } from 'lucide-react';
 import {
   CRATES,
@@ -19,7 +19,38 @@ interface ArmoryPanelProps {
   onOpenCrateResult: (wonSkin: WeaponSkin, cost: number, isDuplicate: boolean) => void;
 }
 
-const WEAPON_TABS: WeaponId[] = ['ak47', 'm4a1', 'awp', 'deagle', 'usp', 'glock', 'mp5', 'p90', 'knife'];
+const WEAPON_TABS: WeaponId[] = [
+  'gloves',
+  'ak47',
+  'm4a1',
+  'aug',
+  'sg553',
+  'famas',
+  'galil',
+  'm249',
+  'negev',
+  'awp',
+  'scar20',
+  'scout',
+  'nova',
+  'xm1014',
+  'mp5',
+  'mp7',
+  'ump45',
+  'bizon',
+  'mac10',
+  'p90',
+  'deagle',
+  'usp',
+  'glock',
+  'dualies',
+  'cz75',
+  'fiveseven',
+  'knife',
+  'butterfly',
+  'm9bayonet',
+  'talon',
+];
 
 export function ArmoryPanel({
   profile,
@@ -34,8 +65,29 @@ export function ArmoryPanel({
   const [spinOffset, setSpinOffset] = useState(0);
   const [crateModalResult, setCrateModalResult] = useState<{ skin: WeaponSkin; duplicate: boolean } | null>(null);
 
+  const rouletteBoxRef = useRef<HTMLDivElement>(null);
+  const latestOwnedRef = useRef<string[]>(profile.ownedSkins);
+  latestOwnedRef.current = profile.ownedSkins;
+  const spinTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const equipped = profile.equippedSkins[selectedWeapon];
+    if (equipped && SKINS.some((s) => s.id === equipped && s.weaponId === selectedWeapon)) {
+      setPreviewSkinId((prev) =>
+        SKINS.some((s) => s.id === prev && s.weaponId === selectedWeapon) ? prev : equipped
+      );
+    }
+  }, [profile.equippedSkins, selectedWeapon]);
+
   const weaponSkins = SKINS.filter((s) => s.weaponId === selectedWeapon);
-  const activePreviewSkin = SKINS.find((s) => s.id === previewSkinId) || weaponSkins[0];
+  const activePreviewSkin =
+    SKINS.find((s) => s.id === previewSkinId && s.weaponId === selectedWeapon) || weaponSkins[0];
   const equippedId = profile.equippedSkins[selectedWeapon];
 
   const handleSelectWeapon = (wId: WeaponId) => {
@@ -51,8 +103,8 @@ export function ArmoryPanel({
     const pool = crate.poolSkinIds
       .map((id) => SKINS.find((s) => s.id === id))
       .filter((s): s is WeaponSkin => Boolean(s));
+    if (pool.length === 0) return;
 
-    // Weighted pick
     const weights = pool.map((s) =>
       s.rarity === 'Secreto' ? 4 : s.rarity === 'Legendario' ? 9 : s.rarity === 'Épico' ? 18 : 35
     );
@@ -67,9 +119,10 @@ export function ArmoryPanel({
       }
     }
 
+    const winIndex = 26;
     const strip: WeaponSkin[] = [];
-    for (let i = 0; i < 32; i++) {
-      strip.push(i === 26 ? winner : pool[Math.floor(Math.random() * pool.length)]);
+    for (let i = 0; i < 34; i++) {
+      strip.push(i === winIndex ? winner : pool[Math.floor(Math.random() * pool.length)]);
     }
 
     setCrateModalResult(null);
@@ -80,12 +133,18 @@ export function ArmoryPanel({
 
     requestAnimationFrame(() => {
       setTimeout(() => {
-        setSpinOffset(26 * 136 - 190);
-      }, 50);
+        const boxWidth = rouletteBoxRef.current?.clientWidth || 640;
+        const cardStep = 136; // 124px width + 12px gap
+        const containerPaddingLeft = 16; // p-4
+        const cardCenter = containerPaddingLeft + winIndex * cardStep + 62;
+        const jitter = Math.round((Math.random() - 0.5) * 28);
+        setSpinOffset(Math.max(0, cardCenter - boxWidth / 2 + jitter));
+      }, 60);
     });
 
-    setTimeout(() => {
-      const duplicate = profile.ownedSkins.includes(winner.id);
+    if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
+    spinTimerRef.current = window.setTimeout(() => {
+      const duplicate = latestOwnedRef.current.includes(winner.id);
       setSpinningCrate(null);
       setCrateModalResult({ skin: winner, duplicate });
       onOpenCrateResult(winner, crate.price, duplicate);
@@ -247,8 +306,11 @@ export function ArmoryPanel({
 
         {/* Roulette Spinner */}
         {spinningCrate && (
-          <div className="mb-6 bg-[#0B0E14] border border-amber-500/60 rounded-xl p-4 overflow-hidden relative">
-            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-amber-400 z-10" />
+          <div
+            ref={rouletteBoxRef}
+            className="mb-6 bg-[#0B0E14] border border-amber-500/60 rounded-xl p-4 overflow-hidden relative"
+          >
+            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-amber-400 z-10 shadow-[0_0_12px_rgba(251,191,36,0.9)]" />
             <div
               className="flex gap-3 transition-transform duration-[3000ms] ease-[cubic-bezier(0.12,0.85,0.2,1)]"
               style={{ transform: `translateX(-${spinOffset}px)` }}
@@ -274,29 +336,44 @@ export function ArmoryPanel({
         )}
 
         {crateModalResult && !spinningCrate && (
-          <div className="mb-6 p-4 rounded-xl bg-[#0B0E14] border border-emerald-500/50 flex items-center justify-between">
+          <div className="mb-6 p-4 rounded-xl bg-[#0B0E14] border border-emerald-500/50 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <Sparkles className="w-6 h-6 text-amber-400" />
+              <Sparkles className="w-6 h-6 text-amber-400 shrink-0" />
               <div>
                 <div className="text-sm font-bold text-white">
                   ¡Obtuviste {WEAPONS[crateModalResult.skin.weaponId].name} | {crateModalResult.skin.name}!
                 </div>
                 <div className="text-xs text-slate-400">
                   Rareza {crateModalResult.skin.rarity}
-                  {crateModalResult.duplicate ? ' · Ya la tenías (+180 Coins reembolsados)' : ' · Añadida a tu Armería'}
+                  {crateModalResult.duplicate
+                    ? ' · Ya la tenías (+180 Coins reembolsados)'
+                    : ' · ¡Guardada en tu inventario!'}
                 </div>
               </div>
             </div>
-            <button
-              onClick={() => setCrateModalResult(null)}
-              className="px-3 py-1.5 rounded bg-slate-800 text-xs font-semibold text-white"
-            >
-              Cerrar
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  onEquipSkin(crateModalResult.skin.weaponId, crateModalResult.skin.id);
+                  setSelectedWeapon(crateModalResult.skin.weaponId);
+                  setPreviewSkinId(crateModalResult.skin.id);
+                  audioFX.playUiTick(1020);
+                }}
+                className="px-4 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-xs font-bold text-black"
+              >
+                Equipar Ahora
+              </button>
+              <button
+                onClick={() => setCrateModalResult(null)}
+                className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {CRATES.map((crate) => (
             <div
               key={crate.id}

@@ -28,6 +28,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isCreator() {
+      return isVerifiedUser() && request.auth.token.email == 'angelmostazo73@gmail.com';
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -47,12 +51,11 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'uid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
         'kills', 'deaths', 'headshots', 'plants', 'defuses',
-        'clanId', 'clanTag',
+        'clanId', 'clanTag', 'avatarUrl', 'role', 'banned', 'banReason',
         'equippedSkins', 'ownedSkins', 'claimedRewards', 'dailyMissions',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
-      && data.uid == request.auth.uid
       && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
       && data.mmr is number && data.mmr >= 0 && data.mmr <= 10000
       && data.xp is number && data.xp >= 0 && data.xp <= 10000000
@@ -66,12 +69,26 @@ service cloud.firestore {
       && data.defuses is number && data.defuses >= 0 && data.defuses <= 100000
       && (!('clanId' in data) || (data.clanId is string && data.clanId.size() <= 64))
       && (!('clanTag' in data) || (data.clanTag is string && data.clanTag.size() <= 6))
-      && data.equippedSkins is map && data.equippedSkins.keys().size() <= 16
-      && data.ownedSkins is list && data.ownedSkins.size() <= 120 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
+      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 48000))
+      && (!('role' in data) || (data.role in ['player', 'creator']))
+      && (!('banned' in data) || data.banned is bool)
+      && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200))
+      && data.equippedSkins is map && data.equippedSkins.keys().size() <= 60
+      && data.ownedSkins is list && data.ownedSkins.size() <= 450 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
       && data.claimedRewards is list && data.claimedRewards.size() <= 30 && (data.claimedRewards.size() == 0 || data.claimedRewards[0] is string)
       && data.dailyMissions is map && data.dailyMissions.keys().size() <= 12
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
+    }
+
+    function isValidBanRecord(data) {
+      return data.keys().hasAll(['uid', 'username', 'reason', 'bannedBy', 'bannedAt'])
+      && data.keys().hasOnly(['uid', 'username', 'reason', 'bannedBy', 'bannedAt'])
+      && isValidId(data.uid)
+      && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
+      && data.reason is string && data.reason.size() <= 200
+      && isValidId(data.bannedBy)
+      && data.bannedAt is timestamp;
     }
 
     function isValidClan(data) {
@@ -153,23 +170,51 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidId(playerId)
         && playerId == request.auth.uid
+        && incoming().uid == request.auth.uid
         && isValidPlayer(incoming())
+        && (!('role' in incoming()) || incoming().role == 'player' || (incoming().role == 'creator' && isCreator()))
+        && (!('banned' in incoming()) || incoming().banned == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerifiedUser()
         && isValidId(playerId)
-        && isOwner(playerId)
         && isValidPlayer(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
-          'kills', 'deaths', 'headshots', 'plants', 'defuses',
-          'clanId', 'clanTag', 'equippedSkins', 'ownedSkins',
-          'claimedRewards', 'dailyMissions', 'updatedAt'
-        ]);
+        && (
+          (isOwner(playerId)
+            && (!('banned' in existing()) || existing().banned == false)
+            && (!('banned' in incoming()) || incoming().banned == false)
+            && (!('role' in incoming()) || incoming().role == 'player' || (incoming().role == 'creator' && isCreator()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+              'kills', 'deaths', 'headshots', 'plants', 'defuses',
+              'clanId', 'clanTag', 'avatarUrl', 'role', 'equippedSkins', 'ownedSkins',
+              'claimedRewards', 'dailyMissions', 'updatedAt'
+            ]))
+          ||
+          (isCreator()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'banned', 'banReason', 'coins', 'mmr', 'ownedSkins', 'role', 'updatedAt'
+            ]))
+        );
+    }
+
+    // --- Moderation Bans Collection (Creator only write) ---
+    match /bans/{targetId} {
+      allow get: if isSignedIn() && isValidId(targetId);
+      allow list: if isCreator();
+
+      allow create, update: if isCreator()
+        && isValidId(targetId)
+        && isValidBanRecord(incoming())
+        && incoming().uid == targetId
+        && incoming().bannedBy == request.auth.uid
+        && incoming().bannedAt == request.time;
+
+      allow delete: if isCreator() && isValidId(targetId);
     }
 
     // --- Clans Collection ---

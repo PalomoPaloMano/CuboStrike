@@ -17,6 +17,7 @@ import {
   type PlayerProfile,
 } from '../client/firebaseService';
 import { audioFX } from '../client/audio';
+import { CreatorBadge, PlayerAvatar } from './PlayerAvatar';
 
 interface RankedPanelProps {
   profile: PlayerProfile;
@@ -245,13 +246,20 @@ export function RankedPanel({
                       p.uid === profile.uid ? 'bg-amber-500/15 border border-amber-500/50' : 'bg-[#0B0E14] border border-white/5'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono-num text-slate-400 w-5">#{i + 1}</span>
-                      <span className="font-semibold text-white">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono-num text-slate-400 w-5 shrink-0">#{i + 1}</span>
+                      <PlayerAvatar
+                        avatarUrl={p.avatarUrl}
+                        username={p.username}
+                        isCreator={p.role === 'creator'}
+                        size="xs"
+                      />
+                      <span className="font-semibold text-white truncate">
                         {p.clanTag ? `[${p.clanTag}] ` : ''}
                         {p.username}
                       </span>
-                      <span style={{ color: r.color }}>{r.name}</span>
+                      {p.role === 'creator' && <CreatorBadge compact />}
+                      <span className="shrink-0" style={{ color: r.color }}>{r.name}</span>
                     </div>
                     <div className="flex items-center gap-4 font-mono-num">
                       <span className="text-slate-400">{p.wins}V</span>

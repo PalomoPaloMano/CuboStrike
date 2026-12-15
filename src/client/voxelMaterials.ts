@@ -51,7 +51,6 @@ export function getBlockMaterial(type: VoxelBlock['material'], anisotropy = 4): 
               ctx.fillRect(x + offset, y, 32, 1);
             }
           }
-          // Pixel noise grain
           for (let i = 0; i < 180; i++) {
             ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
             ctx.fillRect((i * 17) % s, (i * 29) % s, 2, 2);
@@ -61,6 +60,115 @@ export function getBlockMaterial(type: VoxelBlock['material'], anisotropy = 4): 
         anisotropy
       );
       roughness = 0.9;
+      break;
+
+    case 'terracotta':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#C98A5B';
+          ctx.fillRect(0, 0, s, s);
+          for (let y = 0; y < s; y += 16) {
+            const off = (y / 16) % 2 === 0 ? 0 : 16;
+            for (let x = -16; x < s; x += 32) {
+              ctx.fillStyle = (x + y) % 4 === 0 ? '#B77647' : '#D59B6D';
+              ctx.fillRect(x + off + 1, y + 1, 30, 14);
+            }
+          }
+          ctx.fillStyle = '#9A5B32';
+          ctx.fillRect(0, 0, s, 4);
+          ctx.fillRect(0, s - 4, s, 4);
+        },
+        1,
+        anisotropy
+      );
+      roughness = 0.88;
+      break;
+
+    case 'cobble':
+    case 'floor_cobble':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#52525B';
+          ctx.fillRect(0, 0, s, s);
+          for (let y = 0; y < s; y += 16) {
+            const off = (y / 16) % 2 === 0 ? 0 : 8;
+            for (let x = -8; x < s; x += 16) {
+              ctx.fillStyle = (x + y) % 3 === 0 ? '#64748B' : '#71717A';
+              ctx.fillRect(x + off + 1, y + 1, 14, 14);
+              ctx.fillStyle = '#3F3F46';
+              ctx.fillRect(x + off, y, 16, 1);
+            }
+          }
+        },
+        type === 'floor_cobble' ? 18 : 1,
+        anisotropy
+      );
+      roughness = 0.88;
+      break;
+
+    case 'ice':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          const grad = ctx.createLinearGradient(0, 0, s, s);
+          grad.addColorStop(0, '#7DD3FC');
+          grad.addColorStop(1, '#38BDF8');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(2, 2, s - 4, s - 4);
+          ctx.beginPath();
+          ctx.moveTo(8, 52);
+          ctx.lineTo(28, 30);
+          ctx.lineTo(50, 12);
+          ctx.stroke();
+        },
+        1,
+        anisotropy
+      );
+      roughness = 0.16;
+      metalness = 0.18;
+      break;
+
+    case 'snow':
+    case 'floor_snow':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#F1F5F9';
+          ctx.fillRect(0, 0, s, s);
+          for (let i = 0; i < 160; i++) {
+            ctx.fillStyle = i % 2 === 0 ? '#E2E8F0' : '#FFFFFF';
+            ctx.fillRect((i * 19) % s, (i * 29) % s, 4, 4);
+          }
+        },
+        type === 'floor_snow' ? 16 : 1,
+        anisotropy
+      );
+      roughness = 0.92;
+      break;
+
+    case 'wood_dark':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#5C3A21';
+          ctx.fillRect(0, 0, s, s);
+          for (let y = 0; y < s; y += 8) {
+            ctx.fillStyle = y % 16 === 0 ? '#4A2E19' : '#6B4427';
+            ctx.fillRect(0, y, s, 6);
+          }
+          ctx.strokeStyle = '#382110';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(2, 2, s - 4, s - 4);
+        },
+        1,
+        anisotropy
+      );
+      roughness = 0.8;
       break;
 
     case 'crate':
@@ -182,6 +290,70 @@ export function getBlockMaterial(type: VoxelBlock['material'], anisotropy = 4): 
       roughness = 0.88;
       break;
 
+    case 'moss_stone':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#4B5563';
+          ctx.fillRect(0, 0, s, s);
+          for (let y = 0; y < s; y += 16) {
+            const off = (y / 16) % 2 === 0 ? 0 : 16;
+            for (let x = -16; x < s; x += 32) {
+              ctx.fillStyle = (x + y) % 3 === 0 ? '#6B7280' : '#52525B';
+              ctx.fillRect(x + off + 1, y + 1, 30, 14);
+            }
+          }
+          ctx.fillStyle = '#3F6212';
+          for (let i = 0; i < 42; i++) {
+            ctx.fillRect((i * 19) % s, (i * 23) % s, 6, 4);
+          }
+          ctx.fillStyle = '#4D7C0F';
+          ctx.fillRect(0, 0, s, 6);
+        },
+        1,
+        anisotropy
+      );
+      roughness = 0.92;
+      break;
+
+    case 'grass_turf':
+    case 'floor_grass':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#3F6212';
+          ctx.fillRect(0, 0, s, s);
+          for (let i = 0; i < 220; i++) {
+            ctx.fillStyle = i % 3 === 0 ? '#4D7C0F' : i % 2 === 0 ? '#65A30D' : '#365314';
+            ctx.fillRect((i * 17) % s, (i * 31) % s, 4, 4);
+          }
+        },
+        type === 'floor_grass' ? 18 : 1,
+        anisotropy
+      );
+      roughness = 0.94;
+      break;
+
+    case 'steel_yellow':
+      tex = createPixelTexture(
+        64,
+        (ctx, s) => {
+          ctx.fillStyle = '#EAB308';
+          ctx.fillRect(0, 0, s, s);
+          ctx.fillStyle = '#CA8A04';
+          ctx.fillRect(0, 0, s, 8);
+          ctx.fillRect(0, s - 8, s, 8);
+          ctx.strokeStyle = '#713F12';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(2, 2, s - 4, s - 4);
+        },
+        1,
+        anisotropy
+      );
+      roughness = 0.42;
+      metalness = 0.68;
+      break;
+
     case 'floor_sand':
       tex = createPixelTexture(
         64,
@@ -244,50 +416,234 @@ export function getSkinMaterial(skin: WeaponSkin, slotType: 'primary' | 'seconda
   let map: THREE.CanvasTexture | undefined;
 
   if (slotType === 'primary' && skin.pattern !== 'solid') {
-    map = createPixelTexture(64, (ctx, s) => {
+    map = createPixelTexture(128, (ctx, s) => {
       ctx.fillStyle = skin.primaryColor;
       ctx.fillRect(0, 0, s, s);
 
-      if (skin.pattern === 'stripe') {
-        ctx.fillStyle = skin.secondaryColor;
-        for (let i = -s; i < s * 2; i += 16) {
-          ctx.fillRect(i, 0, 8, s);
-        }
-        ctx.fillStyle = skin.accentColor;
-        ctx.fillRect(0, s / 2 - 4, s, 8);
-      } else if (skin.pattern === 'hazard') {
-        ctx.fillStyle = skin.secondaryColor;
-        for (let i = -s; i < s * 2; i += 16) {
+      if (skin.pattern === 'asiimov') {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(s * 0.65, 0);
+        ctx.lineTo(s * 0.25, s);
+        ctx.lineTo(0, s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, s * 0.44, s, 10);
+        ctx.fillRect(s * 0.65, 0, 8, s);
+        ctx.fillStyle = '#64748B';
+        ctx.fillRect(s * 0.78, s * 0.18, 22, 10);
+      } else if (skin.pattern === 'vulcan') {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, s * 0.35, s, s * 0.3);
+        ctx.fillStyle = '#0284C7';
+        for (let i = -s; i < s * 2; i += 28) {
           ctx.beginPath();
           ctx.moveTo(i, 0);
-          ctx.lineTo(i + 8, 0);
-          ctx.lineTo(i - 24, s);
+          ctx.lineTo(i + 14, 0);
+          ctx.lineTo(i - 20, s);
+          ctx.lineTo(i - 34, s);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(0, s * 0.48, s, 6);
+      } else if (skin.pattern === 'dragon_lore') {
+        const grad = ctx.createLinearGradient(0, 0, s, 0);
+        grad.addColorStop(0, '#B45309');
+        grad.addColorStop(0.5, '#F59E0B');
+        grad.addColorStop(1, '#D97706');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+        // Celtic/Olive border & dragon flame motif
+        ctx.fillStyle = '#365314';
+        ctx.fillRect(0, 0, s, 14);
+        ctx.fillRect(0, s - 14, s, 14);
+        ctx.fillStyle = '#DC2626';
+        for (let i = 16; i < s - 16; i += 24) {
+          ctx.beginPath();
+          ctx.moveTo(i, s * 0.5);
+          ctx.lineTo(i + 12, s * 0.28);
+          ctx.lineTo(i + 22, s * 0.5);
+          ctx.lineTo(i + 12, s * 0.72);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(8, 4, s - 16, 4);
+      } else if (skin.pattern === 'case_hardened') {
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(0, 0, s, s);
+        const blobs = [
+          { x: 24, y: 28, r: 34, c: '#2563EB' },
+          { x: 86, y: 42, r: 36, c: '#1D4ED8' },
+          { x: 52, y: 88, r: 30, c: '#3B82F6' },
+          { x: 102, y: 98, r: 24, c: '#F59E0B' },
+          { x: 18, y: 94, r: 22, c: '#A855F7' },
+          { x: 64, y: 18, r: 20, c: '#FBBF24' },
+        ];
+        for (const b of blobs) {
+          ctx.fillStyle = b.c;
+          ctx.fillRect(b.x - b.r / 2, b.y - b.r / 2, b.r, b.r);
+        }
+      } else if (skin.pattern === 'crimson_web') {
+        ctx.fillStyle = '#991B1B';
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 2.5;
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(s * 0.5, s * 0.5);
+          ctx.lineTo(s * 0.5 + Math.cos(ang) * s, s * 0.5 + Math.sin(ang) * s);
+          ctx.stroke();
+        }
+        for (const r of [18, 36, 54]) {
+          ctx.beginPath();
+          ctx.arc(s * 0.5, s * 0.5, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (skin.pattern === 'tiger_tooth') {
+        const grad = ctx.createLinearGradient(0, 0, s, s);
+        grad.addColorStop(0, '#F59E0B');
+        grad.addColorStop(0.5, '#FDE047');
+        grad.addColorStop(1, '#D97706');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#78350F';
+        for (let i = -s; i < s * 2; i += 20) {
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i + 7, 0);
+          ctx.lineTo(i - 26, s);
+          ctx.lineTo(i - 33, s);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (skin.pattern === 'printstream') {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, s * 0.56, s, s * 0.44);
+        ctx.fillStyle = '#F472B6';
+        ctx.fillRect(14, 18, 18, 6);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(68, 28, 24, 6);
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(20, 42);
+        ctx.lineTo(36, 58);
+        ctx.moveTo(36, 42);
+        ctx.lineTo(20, 58);
+        ctx.stroke();
+      } else if (skin.pattern === 'blaze') {
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, s, s);
+        const grad = ctx.createLinearGradient(0, 0, s, 0);
+        grad.addColorStop(0, '#111827');
+        grad.addColorStop(0.45, '#DC2626');
+        grad.addColorStop(0.75, '#F97316');
+        grad.addColorStop(1, '#FDE047');
+        ctx.fillStyle = grad;
+        ctx.fillRect(s * 0.35, 0, s * 0.65, s);
+      } else if (skin.pattern === 'howl') {
+        ctx.fillStyle = '#7F1D1D';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#F97316';
+        for (let i = 0; i < s; i += 24) {
+          ctx.beginPath();
+          ctx.moveTo(0, i);
+          ctx.lineTo(s * 0.7, i + 10);
+          ctx.lineTo(s * 0.3, i + 22);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(s * 0.6, s * 0.25, 16, 12);
+      } else if (skin.pattern === 'cyrex') {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, s * 0.5, s, s * 0.5);
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.42);
+        ctx.lineTo(s, s * 0.16);
+        ctx.lineTo(s, s * 0.32);
+        ctx.lineTo(0, s * 0.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(14, 16, 22, 6);
+      } else if (skin.pattern === 'lore') {
+        const grad = ctx.createLinearGradient(0, 0, s, 0);
+        grad.addColorStop(0, '#B45309');
+        grad.addColorStop(0.5, '#FACC15');
+        grad.addColorStop(1, '#D97706');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 4;
+        for (let i = 10; i < s; i += 22) {
+          ctx.strokeRect(i, 12, 16, s - 24);
+        }
+        ctx.fillStyle = '#365314';
+        ctx.fillRect(0, 0, s, 10);
+        ctx.fillRect(0, s - 10, s, 10);
+      } else if (skin.pattern === 'marble_fade') {
+        const grad = ctx.createLinearGradient(0, 0, s, s);
+        grad.addColorStop(0, '#EF4444');
+        grad.addColorStop(0.35, '#FACC15');
+        grad.addColorStop(0.68, '#2563EB');
+        grad.addColorStop(1, '#DC2626');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+      } else if (skin.pattern === 'stripe') {
+        ctx.fillStyle = skin.secondaryColor;
+        for (let i = -s; i < s * 2; i += 24) {
+          ctx.fillRect(i, 0, 12, s);
+        }
+        ctx.fillStyle = skin.accentColor;
+        ctx.fillRect(0, s / 2 - 6, s, 12);
+      } else if (skin.pattern === 'hazard') {
+        ctx.fillStyle = skin.secondaryColor;
+        for (let i = -s; i < s * 2; i += 24) {
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i + 12, 0);
           ctx.lineTo(i - 32, s);
+          ctx.lineTo(i - 44, s);
           ctx.closePath();
           ctx.fill();
         }
       } else if (skin.pattern === 'neon') {
         ctx.strokeStyle = skin.secondaryColor;
-        ctx.lineWidth = 3;
-        for (let y = 8; y < s; y += 16) {
+        ctx.lineWidth = 4;
+        for (let y = 12; y < s; y += 22) {
           ctx.beginPath();
           ctx.moveTo(0, y);
-          ctx.lineTo(s / 2, y + 6);
+          ctx.lineTo(s / 2, y + 10);
           ctx.lineTo(s, y);
           ctx.stroke();
         }
         ctx.fillStyle = skin.accentColor;
-        ctx.fillRect(10, 10, 10, 4);
-        ctx.fillRect(38, 42, 14, 4);
+        ctx.fillRect(16, 16, 18, 6);
+        ctx.fillRect(72, 82, 24, 6);
       } else if (skin.pattern === 'carbon') {
-        for (let y = 0; y < s; y += 4) {
-          for (let x = 0; x < s; x += 4) {
-            ctx.fillStyle = (x + y) % 8 === 0 ? skin.secondaryColor : skin.primaryColor;
-            ctx.fillRect(x, y, 4, 4);
+        for (let y = 0; y < s; y += 6) {
+          for (let x = 0; x < s; x += 6) {
+            ctx.fillStyle = (x + y) % 12 === 0 ? skin.secondaryColor : skin.primaryColor;
+            ctx.fillRect(x, y, 6, 6);
           }
         }
         ctx.fillStyle = skin.accentColor;
-        ctx.fillRect(0, s * 0.45, s, 6);
+        ctx.fillRect(0, s * 0.44, s, 10);
       } else if (skin.pattern === 'fade') {
         const grad = ctx.createLinearGradient(0, 0, s, s);
         grad.addColorStop(0, skin.primaryColor);
@@ -304,9 +660,9 @@ export function getSkinMaterial(skin: WeaponSkin, slotType: 'primary' | 'seconda
         ctx.fillRect(0, 0, s, s);
       } else if (skin.pattern === 'camo') {
         const colors = [skin.primaryColor, skin.secondaryColor, skin.accentColor];
-        for (let i = 0; i < 24; i++) {
+        for (let i = 0; i < 32; i++) {
           ctx.fillStyle = colors[i % 3];
-          ctx.fillRect((i * 17) % s, (i * 23) % s, 14, 10);
+          ctx.fillRect((i * 29) % s, (i * 41) % s, 24, 16);
         }
       }
     });
@@ -317,10 +673,20 @@ export function getSkinMaterial(skin: WeaponSkin, slotType: 'primary' | 'seconda
     map: map ?? null,
     metalness: slotType === 'accent' ? Math.min(0.95, skin.metalness + 0.1) : skin.metalness,
     roughness: skin.roughness,
-    clearcoat: skin.pattern === 'fade' || skin.pattern === 'gold' || skin.pattern === 'neon' ? 0.85 : 0.25,
-    clearcoatRoughness: 0.15,
+    clearcoat:
+      skin.pattern === 'fade' ||
+      skin.pattern === 'gold' ||
+      skin.pattern === 'neon' ||
+      skin.pattern === 'printstream' ||
+      skin.pattern === 'tiger_tooth' ||
+      skin.pattern === 'marble_fade' ||
+      skin.pattern === 'lore' ||
+      skin.pattern === 'cyrex'
+        ? 0.9
+        : 0.3,
+    clearcoatRoughness: 0.14,
     emissive: skin.emissive && slotType !== 'secondary' ? new THREE.Color(skin.emissive) : new THREE.Color(0x000000),
-    emissiveIntensity: skin.emissive ? 0.65 : 0,
+    emissiveIntensity: skin.emissive ? 0.55 : 0,
   });
 
   skinMaterialCache.set(key, mat);
