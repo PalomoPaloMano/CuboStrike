@@ -1,0 +1,118 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public competitive profile, rank, stats, skins inventory, and clan membership for a CuboStrike player (strictly non-PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "mmr": { "type": "number" },
+        "xp": { "type": "number" },
+        "coins": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "kills": { "type": "number" },
+        "deaths": { "type": "number" },
+        "headshots": { "type": "number" },
+        "plants": { "type": "number" },
+        "defuses": { "type": "number" },
+        "clanId": { "type": "string", "maxLength": 64 },
+        "clanTag": { "type": "string", "maxLength": 6 },
+        "equippedSkins": { "type": "object" },
+        "ownedSkins": { "type": "array" },
+        "claimedRewards": { "type": "array" },
+        "dailyMissions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "mmr", "xp", "coins", "wins", "losses", "kills", "deaths", "headshots", "plants", "defuses", "equippedSkins", "ownedSkins", "claimedRewards", "dailyMissions", "createdAt", "updatedAt"]
+    },
+    "Clan": {
+      "title": "Clan",
+      "description": "Competitive player clan with tag, emblem, and aggregate MMR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 3, "maxLength": 28 },
+        "tag": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[A-Z0-9]+$" },
+        "description": { "type": "string", "maxLength": 160 },
+        "color": { "type": "string", "maxLength": 16 },
+        "emblem": { "type": "string", "maxLength": 24 },
+        "leaderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberCount": { "type": "number" },
+        "totalMmr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "tag", "description", "color", "emblem", "leaderId", "memberCount", "totalMmr", "createdAt", "updatedAt"]
+    },
+    "ClanMember": {
+      "title": "ClanMember",
+      "description": "Membership record inside a clan subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "role": { "type": "string", "enum": ["leader", "officer", "member"] },
+        "mmr": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "role", "mmr", "joinedAt"]
+    },
+    "ClanMessage": {
+      "title": "ClanMessage",
+      "description": "Chat message inside a clan subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "text", "createdAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Completed match history entry for a player.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "map": { "type": "string", "maxLength": 32 },
+        "mode": { "type": "string", "maxLength": 32 },
+        "won": { "type": "boolean" },
+        "kills": { "type": "number" },
+        "deaths": { "type": "number" },
+        "headshots": { "type": "number" },
+        "mmrDelta": { "type": "number" },
+        "coinsEarned": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "playerId", "map", "mode", "won", "kills", "deaths", "headshots", "mmrDelta", "coinsEarned", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Competitive player profiles, stats, owned skins, and equipped loadouts."
+    },
+    "/clans/{clanId}": {
+      "schema": { "$ref": "#/entities/Clan" },
+      "description": "Clans directory and metadata."
+    },
+    "/clans/{clanId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ClanMember" },
+      "description": "Members belonging to a clan."
+    },
+    "/clans/{clanId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClanMessage" },
+      "description": "Clan internal chat feed."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Per-player competitive match history."
+    }
+  }
+}

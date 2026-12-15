@@ -1,0 +1,6 @@
+{
+  "name": "CuboStrike",
+  "description": "Shooter táctico 3D multijugador en cubos estilo Counter-Strike y Block Strike con chat de voz, skins, competitivo con rangos y clanes.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,284 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isClanMember(clanId) {
+      return exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+        'uid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+        'kills', 'deaths', 'headshots', 'plants', 'defuses',
+        'equippedSkins', 'ownedSkins', 'claimedRewards', 'dailyMissions',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+        'kills', 'deaths', 'headshots', 'plants', 'defuses',
+        'clanId', 'clanTag',
+        'equippedSkins', 'ownedSkins', 'claimedRewards', 'dailyMissions',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
+      && data.mmr is number && data.mmr >= 0 && data.mmr <= 10000
+      && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+      && data.coins is number && data.coins >= 0 && data.coins <= 1000000
+      && data.wins is number && data.wins >= 0 && data.wins <= 100000
+      && data.losses is number && data.losses >= 0 && data.losses <= 100000
+      && data.kills is number && data.kills >= 0 && data.kills <= 1000000
+      && data.deaths is number && data.deaths >= 0 && data.deaths <= 1000000
+      && data.headshots is number && data.headshots >= 0 && data.headshots <= 1000000
+      && data.plants is number && data.plants >= 0 && data.plants <= 100000
+      && data.defuses is number && data.defuses >= 0 && data.defuses <= 100000
+      && (!('clanId' in data) || (data.clanId is string && data.clanId.size() <= 64))
+      && (!('clanTag' in data) || (data.clanTag is string && data.clanTag.size() <= 6))
+      && data.equippedSkins is map && data.equippedSkins.keys().size() <= 16
+      && data.ownedSkins is list && data.ownedSkins.size() <= 120 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
+      && data.claimedRewards is list && data.claimedRewards.size() <= 30 && (data.claimedRewards.size() == 0 || data.claimedRewards[0] is string)
+      && data.dailyMissions is map && data.dailyMissions.keys().size() <= 12
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidClan(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'tag', 'description', 'color', 'emblem',
+        'leaderId', 'memberCount', 'totalMmr', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'name', 'tag', 'description', 'color', 'emblem',
+        'leaderId', 'memberCount', 'totalMmr', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.name is string && data.name.size() >= 3 && data.name.size() <= 28
+      && data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 5 && data.tag.matches('^[A-Z0-9]+$')
+      && data.description is string && data.description.size() <= 160
+      && data.color is string && data.color.size() >= 3 && data.color.size() <= 16
+      && data.emblem is string && data.emblem.size() >= 1 && data.emblem.size() <= 24
+      && isValidId(data.leaderId)
+      && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 50
+      && data.totalMmr is number && data.totalMmr >= 0 && data.totalMmr <= 500000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidClanMember(data) {
+      return data.keys().hasAll(['uid', 'username', 'role', 'mmr', 'joinedAt'])
+      && data.keys().hasOnly(['uid', 'username', 'role', 'mmr', 'joinedAt'])
+      && isValidId(data.uid)
+      && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
+      && data.role in ['leader', 'officer', 'member']
+      && data.mmr is number && data.mmr >= 0 && data.mmr <= 10000
+      && data.joinedAt is timestamp;
+    }
+
+    function isValidClanMessage(data) {
+      return data.keys().hasAll(['id', 'authorId', 'authorName', 'text', 'createdAt'])
+      && data.keys().hasOnly(['id', 'authorId', 'authorName', 'text', 'createdAt'])
+      && isValidId(data.id)
+      && isValidId(data.authorId)
+      && data.authorId == request.auth.uid
+      && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 24
+      && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+      && data.createdAt is timestamp;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll([
+        'id', 'playerId', 'map', 'mode', 'won',
+        'kills', 'deaths', 'headshots', 'mmrDelta', 'coinsEarned', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'playerId', 'map', 'mode', 'won',
+        'kills', 'deaths', 'headshots', 'mmrDelta', 'coinsEarned', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.playerId)
+      && data.playerId == request.auth.uid
+      && data.map is string && data.map.size() >= 1 && data.map.size() <= 32
+      && data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 32
+      && data.won is bool
+      && data.kills is number && data.kills >= 0 && data.kills <= 200
+      && data.deaths is number && data.deaths >= 0 && data.deaths <= 200
+      && data.headshots is number && data.headshots >= 0 && data.headshots <= 200
+      && data.mmrDelta is number && data.mmrDelta >= -100 && data.mmrDelta <= 100
+      && data.coinsEarned is number && data.coinsEarned >= 0 && data.coinsEarned <= 5000
+      && data.createdAt is timestamp;
+    }
+
+    // --- Connection Probe ---
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // --- Players Collection (Public non-PII stats & leaderboard) ---
+    match /players/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId);
+      allow list: if isSignedIn() && resource.data.mmr >= 0;
+
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayer(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+          'kills', 'deaths', 'headshots', 'plants', 'defuses',
+          'clanId', 'clanTag', 'equippedSkins', 'ownedSkins',
+          'claimedRewards', 'dailyMissions', 'updatedAt'
+        ]);
+    }
+
+    // --- Clans Collection ---
+    match /clans/{clanId} {
+      allow get: if isSignedIn() && isValidId(clanId);
+      allow list: if isSignedIn() && resource.data.memberCount >= 1;
+
+      allow create: if isVerifiedUser()
+        && isValidId(clanId)
+        && isValidClan(incoming())
+        && incoming().id == clanId
+        && incoming().leaderId == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(clanId)
+        && isValidClan(incoming())
+        && incoming().id == existing().id
+        && incoming().leaderId == existing().leaderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Leader edits clan identity
+          (existing().leaderId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tag', 'description', 'color', 'emblem', 'updatedAt']))
+          ||
+          // Action 2: Atomic join (must not be member before, must exist after)
+          (incoming().memberCount == existing().memberCount + 1
+            && !isClanMember(clanId)
+            && existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalMmr', 'updatedAt']))
+          ||
+          // Action 3: Atomic leave (must be member before)
+          (incoming().memberCount == existing().memberCount - 1
+            && isClanMember(clanId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalMmr', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(clanId)
+        && existing().leaderId == request.auth.uid
+        && existing().memberCount <= 1;
+
+      // Clan Members Subcollection
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(clanId) && isValidId(memberId);
+        allow list: if isSignedIn() && isValidId(clanId) && resource.data.mmr >= 0;
+
+        allow create: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidClanMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'leader' && getAfter(/databases/$(database)/documents/clans/$(clanId)).data.leaderId == request.auth.uid)
+            ||
+            (incoming().role == 'member' && exists(/databases/$(database)/documents/clans/$(clanId)))
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(memberId)
+          && isValidClanMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            (memberId == request.auth.uid
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'mmr']))
+            ||
+            (get(/databases/$(database)/documents/clans/$(clanId)).data.leaderId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role']))
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || get(/databases/$(database)/documents/clans/$(clanId)).data.leaderId == request.auth.uid);
+      }
+
+      // Clan Messages Subcollection (Master Gate: must be active clan member)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(clanId) && isValidId(messageId) && isClanMember(clanId);
+        allow list: if isSignedIn() && isValidId(clanId) && resource.data.createdAt is timestamp && isClanMember(clanId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(messageId)
+          && isValidClanMessage(incoming())
+          && incoming().id == messageId
+          && incoming().createdAt == request.time
+          && isClanMember(clanId);
+      }
+    }
+
+    // --- Matches History Collection ---
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && existing().playerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.playerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidMatchRecord(incoming())
+        && incoming().id == matchId
+        && incoming().createdAt == request.time;
+    }
+  }
+}
