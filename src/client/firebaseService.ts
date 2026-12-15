@@ -852,6 +852,19 @@ export async function leaveClan(profile: PlayerProfile, clan: ClanDoc): Promise<
   const playerRef = doc(db, 'players', uid);
   const memberRef = doc(db, 'clans', clan.id, 'members', uid);
   try {
+    // Firestore transactions read document references, not collection queries.
+    // Fetch potential successors first, then validate the selected member inside
+    // the transaction before transferring leadership.
+    const candidatesQuery = query(
+      collection(db, 'clans', clan.id, 'members'),
+      orderBy('mmr', 'desc'),
+      limit(50)
+    );
+    const candidatesSnap = await getDocs(candidatesQuery);
+    const candidateIds = candidatesSnap.docs
+      .map((entry) => entry.id)
+      .filter((memberId) => memberId !== uid);
+
     await runTransaction(db, async (tx) => {
       const [clanSnap, memberSnap, playerSnap] = await Promise.all([
         tx.get(clanRef), tx.get(memberRef), tx.get(playerRef),
@@ -865,13 +878,15 @@ export async function leaveClan(profile: PlayerProfile, clan: ClanDoc): Promise<
       const leavingMmr = Number(memberSnap.data().mmr) || profile.mmr;
       let successorId: string | null = null;
       if (latest.leaderId === uid && latest.memberCount > 1) {
-        const membersQuery = query(collection(db, 'clans', clan.id, 'members'), orderBy('mmr', 'desc'), limit(50));
-        const membersSnap = await tx.get(membersQuery);
-        const successor = membersSnap.docs.find((entry) => entry.id !== uid);
-        if (!successor) throw new Error('No se pudo transferir el liderazgo. Inténtalo otra vez.');
-        successorId = successor.id;
+        successorId = candidateIds[0] || null;
+        if (!successorId) throw new Error('No se pudo transferir el liderazgo. Inténtalo otra vez.');
+        const successorRef = doc(db, 'clans', clan.id, 'members', successorId);
+        const successorSnap = await tx.get(successorRef);
+        if (!successorSnap.exists()) {
+          throw new Error('El posible sucesor ya no pertenece al clan. Vuelve a intentarlo.');
+        }
+        tx.update(successorRef, { role: 'leader' });
       }
-      if (successorId) tx.update(doc(db, 'clans', clan.id, 'members', successorId), { role: 'leader' });
       tx.delete(memberRef);
       if (latest.memberCount <= 1 && latest.leaderId === uid) {
         tx.delete(clanRef);
