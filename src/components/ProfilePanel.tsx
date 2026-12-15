@@ -3,25 +3,38 @@ import {
   Ban,
   Camera,
   Check,
+  CheckCheck,
   Coins,
+  Copy,
   Crown,
+  Download,
+  Flame,
+  Gift,
   Megaphone,
   RefreshCw,
+  Shield,
   ShieldAlert,
   ShieldCheck,
+  Skull,
   Sparkles,
+  Tag,
+  Target,
+  Trash2,
   Trophy,
   Unlock,
   UserCheck,
+  Zap,
   Image as ImageIcon,
 } from 'lucide-react';
 import {
+  ACHIEVEMENTS,
   ALL_MAP_IDS,
   AVATAR_PRESETS,
   MAPS,
   SKINS,
   WEAPONS,
   getRankForMmr,
+  type AchievementDef,
   type MapId,
 } from '../shared/gameData';
 import {
@@ -32,10 +45,18 @@ import {
   grantPlayerResourcesInDb,
   isCreatorProfile,
   unbanPlayerInDb,
+  assignCustomTagInDb,
+  createPromoCodeInDb,
+  fetchPromoCodes,
+  deletePromoCodeInDb,
+  redeemPromoCodeInDb,
+  claimAchievementRewardInDb,
   type PlayerProfile,
+  type PromoCodeDoc,
 } from '../client/firebaseService';
 import { CreatorBadge, PlayerAvatar } from './PlayerAvatar';
 import { audioFX } from '../client/audio';
+import { generateOfflineHtmlGame } from '../client/offlineHtmlGenerator';
 
 interface OnlinePlayerItem {
   id: string;
@@ -101,26 +122,53 @@ export function ProfilePanel({
   const [usernameInput, setUsernameInput] = useState(profile.username);
   const [savingName, setSavingName] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [copiedUid, setCopiedUid] = useState(false);
+
+  // Player Promo Code redemption
+  const [redeemInput, setRedeemInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+
+  // Achievements section
+  const [achCategory, setAchCategory] = useState<'all' | 'combat' | 'precision' | 'tactical' | 'veteran'>('all');
+  const [claimingAchId, setClaimingAchId] = useState<string | null>(null);
 
   // Creator panel state
   const [playersDb, setPlayersDb] = useState<PlayerProfile[]>([]);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerItem[]>([]);
+  const [promoCodesList, setPromoCodesList] = useState<PromoCodeDoc[]>([]);
   const [loadingMod, setLoadingMod] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [banReason, setBanReason] = useState('Uso de trampas o comportamiento tóxico');
   const [announcementText, setAnnouncementText] = useState('');
   const [selectedMapChange, setSelectedMapChange] = useState<MapId>('dust2');
 
+  // Creator Promo Code creation
+  const [newPromoCode, setNewPromoCode] = useState('');
+  const [newPromoCoins, setNewPromoCoins] = useState(2500);
+  const [newPromoMaxUses, setNewPromoMaxUses] = useState(50);
+  const [creatingPromo, setCreatingPromo] = useState(false);
+
+  // Tag modal
+  const [tagModalTarget, setTagModalTarget] = useState<{ uid: string; name: string } | null>(null);
+  const [tagInput, setTagInput] = useState('');
+
   useEffect(() => {
     setUsernameInput(profile.username);
   }, [profile.username]);
+
+  const handleCopyUid = () => {
+    navigator.clipboard.writeText(profile.uid).catch(() => {});
+    setCopiedUid(true);
+    audioFX.playUiTick(1100);
+    setTimeout(() => setCopiedUid(false), 2400);
+  };
 
   const loadCreatorData = async () => {
     if (!isCreator || !isSignedIn) return;
     setLoadingMod(true);
     try {
       const token = await getAuthIdToken();
-      const [dbList, srvRes] = await Promise.all([
+      const [dbList, srvRes, codes] = await Promise.all([
         fetchAllPlayersForCreator(),
         token
           ? fetch('/api/creator/action', {
@@ -134,11 +182,13 @@ export function ProfilePanel({
               .then((r) => r.json())
               .catch(() => ({ online: [] }))
           : Promise.resolve({ online: [] }),
+        fetchPromoCodes(),
       ]);
       setPlayersDb(dbList);
       if (Array.isArray(srvRes.online)) {
         setOnlinePlayers(srvRes.online);
       }
+      setPromoCodesList(codes);
     } catch {
       // ignore
     } finally {
@@ -185,6 +235,45 @@ export function ProfilePanel({
     e.target.value = '';
   };
 
+  const handleRedeemCode = async () => {
+    const code = redeemInput.trim();
+    if (!code) return;
+    setRedeeming(true);
+    try {
+      const { coinsEarned, updatedProfile } = await redeemPromoCodeInDb(code, profile);
+      await onUpdateProfileLocalAndRemote({
+        coins: updatedProfile.coins,
+        claimedRewards: updatedProfile.claimedRewards,
+      });
+      setStatusMsg(`¡Código canjeado con éxito! Recibiste +${coinsEarned.toLocaleString()} CuboCoins.`);
+      setRedeemInput('');
+      audioFX.playUiTick(1200);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo canjear el código.');
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const handleClaimAchievement = async (ach: AchievementDef) => {
+    setClaimingAchId(ach.id);
+    try {
+      const { coinsEarned, xpEarned, updatedProfile } = await claimAchievementRewardInDb(ach.id, profile);
+      await onUpdateProfileLocalAndRemote({
+        coins: updatedProfile.coins,
+        xp: updatedProfile.xp,
+        claimedAchievements: updatedProfile.claimedAchievements,
+      });
+      setStatusMsg(`¡Logro "${ach.title}" reclamado! +${coinsEarned.toLocaleString()} CuboCoins y +${xpEarned.toLocaleString()} XP.`);
+      audioFX.playUiTick(1250);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Error al reclamar logro.');
+    } finally {
+      setClaimingAchId(null);
+    }
+  };
+
+  // Creator Controls
   const callCreatorServerAction = async (body: Record<string, unknown>) => {
     const token = await getAuthIdToken();
     if (!token) return null;
@@ -199,6 +288,74 @@ export function ProfilePanel({
     return res.json();
   };
 
+  const handleCreatePromoCode = async () => {
+    const code = newPromoCode.trim().toUpperCase();
+    if (!code) return;
+    setCreatingPromo(true);
+    try {
+      await createPromoCodeInDb(code, newPromoCoins, newPromoMaxUses);
+      setStatusMsg(`¡Código promocional ${code} creado (${newPromoMaxUses} canjes permitidos)!`);
+      setNewPromoCode('');
+      loadCreatorData();
+      audioFX.playUiTick(1100);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Error al crear código.');
+    } finally {
+      setCreatingPromo(false);
+    }
+  };
+
+  const handleDeletePromoCode = async (code: string) => {
+    try {
+      await deletePromoCodeInDb(code);
+      setStatusMsg(`Código ${code} eliminado.`);
+      loadCreatorData();
+      audioFX.playUiTick(880);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Error al eliminar código.');
+    }
+  };
+
+  const handleApplyTag = async (presetTag?: string) => {
+    if (!tagModalTarget) return;
+    const rawTag = presetTag ?? tagInput;
+    const cleanTag = rawTag.trim().toUpperCase().slice(0, 6);
+    try {
+      await assignCustomTagInDb(tagModalTarget.uid, cleanTag);
+      await callCreatorServerAction({
+        action: 'assign_tag',
+        targetId: tagModalTarget.uid,
+        tag: cleanTag,
+      });
+      setStatusMsg(`Etiqueta [${cleanTag}] asignada a ${tagModalTarget.name}.`);
+      setTagModalTarget(null);
+      setTagInput('');
+      loadCreatorData();
+      audioFX.playUiTick(1120);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Error al asignar etiqueta.');
+    }
+  };
+
+  const handleDownloadOfflineHtml = () => {
+    try {
+      const html = generateOfflineHtmlGame();
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'CuboStrike_Offline.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setStatusMsg('¡Juego offline "CuboStrike_Offline.html" descargado con éxito!');
+      audioFX.playUiTick(1200);
+    } catch (err) {
+      setStatusMsg('Error al generar archivo offline.');
+    }
+  };
+
   const handleBanPlayer = async (targetUid: string, targetName: string) => {
     try {
       await banPlayerInDb(targetUid, targetName, banReason);
@@ -208,7 +365,7 @@ export function ProfilePanel({
         targetName,
         reason: banReason,
       });
-      setStatusMsg(`${targetName} fue baneado y expulsado de los servidores.`);
+      setStatusMsg(`${targetName} fue baneado y expulsado.`);
       audioFX.playUiTick(420);
       loadCreatorData();
     } catch (err) {
@@ -223,7 +380,7 @@ export function ProfilePanel({
         action: 'unban',
         targetId: targetUid,
       });
-      setStatusMsg(`${targetName} fue desbaneado correctamente.`);
+      setStatusMsg(`${targetName} fue desbaneado.`);
       audioFX.playUiTick(980);
       loadCreatorData();
     } catch (err) {
@@ -238,7 +395,7 @@ export function ProfilePanel({
       targetName,
       reason: banReason || 'Expulsado por el Creador',
     });
-    setStatusMsg(`${targetName} fue expulsado/baneado de la sala en vivo.`);
+    setStatusMsg(`${targetName} fue expulsado de la sala activa.`);
     loadCreatorData();
   };
 
@@ -262,7 +419,7 @@ export function ProfilePanel({
       action: 'announce',
       message: announcementText.trim(),
     });
-    setStatusMsg('Anuncio global enviado a todas las partidas en vivo.');
+    setStatusMsg('Anuncio global transmitido a todos los servidores.');
     setAnnouncementText('');
     audioFX.playUiTick(1050);
   };
@@ -288,12 +445,19 @@ export function ProfilePanel({
     p.uid.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const filteredAchievements = ACHIEVEMENTS.filter((a) => {
+    if (achCategory === 'all') return true;
+    return a.category === achCategory;
+  });
+
+  const claimedAchSet = new Set(profile.claimedAchievements || []);
+
   return (
     <div className="space-y-8">
       {statusMsg && (
-        <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between">
-          <span>{statusMsg}</span>
-          <button onClick={() => setStatusMsg(null)} className="text-amber-300 font-bold px-2">
+        <div className="p-3.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between shadow-lg">
+          <span className="font-medium">{statusMsg}</span>
+          <button onClick={() => setStatusMsg(null)} className="text-amber-300 font-bold px-2 hover:text-white">
             OK
           </button>
         </div>
@@ -309,7 +473,7 @@ export function ProfilePanel({
               isCreator={isCreator}
               size="xl"
             />
-            <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="min-w-0 flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-2xl font-display font-bold text-white truncate">
                   {profile.clanTag ? `[${profile.clanTag}] ` : ''}
@@ -317,10 +481,36 @@ export function ProfilePanel({
                 </h2>
                 {isCreator && <CreatorBadge />}
               </div>
+
               <div className="text-xs font-semibold flex items-center gap-2" style={{ color: rank.color }}>
                 <Trophy className="w-3.5 h-3.5" />
                 <span>{rank.name} · {profile.mmr} MMR</span>
               </div>
+
+              {/* Prominent Player UID with 1-click Copy */}
+              <div className="flex items-center gap-2 bg-[#0B0E14] px-2.5 py-1.5 rounded-lg border border-white/10 w-fit">
+                <span className="text-[11px] text-slate-400 font-mono">
+                  UID: <span className="text-amber-400 font-bold select-all">{profile.uid}</span>
+                </span>
+                <button
+                  onClick={handleCopyUid}
+                  className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-slate-200 font-semibold flex items-center gap-1 transition-all"
+                  title="Copiar UID"
+                >
+                  {copiedUid ? (
+                    <>
+                      <CheckCheck className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-400">¡Copiado!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-slate-400" />
+                      <span>Copiar</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
               <div className="text-[11px] text-slate-400">
                 {isSignedIn ? (
                   <span className="text-emerald-400 flex items-center gap-1">
@@ -439,6 +629,32 @@ export function ProfilePanel({
             </div>
           </div>
 
+          {/* Quick Promo Code Redemption Box for all players */}
+          <div className="p-3.5 rounded-lg bg-[#0B0E14] border border-amber-500/25 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-amber-400" />
+              <div>
+                <div className="text-xs font-bold text-white">¿Tienes un Código de Recompensa?</div>
+                <div className="text-[10px] text-slate-400">Canjéalo para recibir CuboCoins instantáneas</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={redeemInput}
+                onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
+                placeholder="EJ: PROMO2026"
+                className="w-36 px-2.5 py-1.5 rounded bg-[#121721] border border-white/15 text-xs text-white uppercase font-mono tracking-wider outline-none focus:border-amber-500"
+              />
+              <button
+                disabled={redeeming || !redeemInput.trim()}
+                onClick={handleRedeemCode}
+                className="px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold transition-all"
+              >
+                {redeeming ? 'Verificando...' : 'Canjear'}
+              </button>
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3 rounded-lg bg-[#0B0E14] border border-white/10 flex items-center justify-between">
               <div>
@@ -468,6 +684,133 @@ export function ProfilePanel({
         </div>
       </div>
 
+      {/* Logros (Achievements) Dashboard */}
+      <div className="bg-[#121721] border border-white/10 rounded-xl p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+              <Trophy className="w-5 h-5 text-amber-400" />
+            </div>
+            <div>
+              <h3 className="text-lg font-display font-bold text-white">Logros de Operador</h3>
+              <p className="text-xs text-slate-400">
+                Completa metas de combate para obtener CuboCoins y Experiencia XP ({claimedAchSet.size}/{ACHIEVEMENTS.length} completados)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-[#0B0E14] p-1 rounded-lg border border-white/10">
+            {(
+              [
+                { key: 'all', label: 'Todos' },
+                { key: 'combat', label: 'Combate' },
+                { key: 'precision', label: 'Precisión' },
+                { key: 'tactical', label: 'Táctico' },
+                { key: 'veteran', label: 'Veterano' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setAchCategory(tab.key)}
+                className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+                  achCategory === tab.key
+                    ? 'bg-amber-500 text-black shadow-md'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filteredAchievements.map((ach) => {
+            const isClaimed = claimedAchSet.has(ach.id);
+            let currentVal = 0;
+            if (ach.statKey === 'ownedSkins') {
+              currentVal = profile.ownedSkins?.length ?? 0;
+            } else {
+              currentVal = (profile[ach.statKey] as number) ?? 0;
+            }
+            const progress = Math.min(100, Math.round((currentVal / ach.target) * 100));
+            const canClaim = !isClaimed && currentVal >= ach.target;
+
+            return (
+              <div
+                key={ach.id}
+                className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                  isClaimed
+                    ? 'bg-[#0B0E14]/60 border-amber-500/25 opacity-75'
+                    : canClaim
+                    ? 'bg-amber-950/20 border-amber-400/60 ring-1 ring-amber-400/40 shadow-[0_4px_20px_rgba(245,158,11,0.15)]'
+                    : 'bg-[#0B0E14] border-white/10'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className={`p-1.5 rounded-lg ${isClaimed ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-slate-300'}`}>
+                        {ach.iconName === 'skull' && <Skull className="w-4 h-4 text-red-400" />}
+                        {ach.iconName === 'target' && <Target className="w-4 h-4 text-amber-400" />}
+                        {ach.iconName === 'zap' && <Zap className="w-4 h-4 text-sky-400" />}
+                        {ach.iconName === 'trophy' && <Trophy className="w-4 h-4 text-amber-400" />}
+                        {ach.iconName === 'flame' && <Flame className="w-4 h-4 text-orange-400" />}
+                        {ach.iconName === 'shield' && <Shield className="w-4 h-4 text-emerald-400" />}
+                        {ach.iconName === 'box' && <Gift className="w-4 h-4 text-purple-400" />}
+                        {(ach.iconName === 'crosshair' || ach.iconName === 'award') && <Trophy className="w-4 h-4 text-amber-300" />}
+                      </div>
+                      <div className="font-bold text-white text-sm">{ach.title}</div>
+                    </div>
+                    {isClaimed && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+                        Reclamado ✓
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed">{ach.description}</p>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-white/5">
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="text-slate-400">
+                      {currentVal.toLocaleString()} / {ach.target.toLocaleString()}
+                    </span>
+                    <span className="text-amber-400 font-bold">
+                      +{ach.coinReward} Coins · +{ach.xpReward} XP
+                    </span>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        isClaimed
+                          ? 'bg-amber-500'
+                          : canClaim
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-400'
+                          : 'bg-sky-500'
+                      }`}
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+
+                  {canClaim && (
+                    <button
+                      disabled={claimingAchId === ach.id}
+                      onClick={() => handleClaimAchievement(ach)}
+                      className="w-full py-2 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black text-xs font-bold shadow-lg transition-all"
+                    >
+                      {claimingAchId === ach.id ? 'Reclamando...' : 'Reclamar Recompensa'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Exclusive Creator Control Panel */}
       {isCreator && (
         <div className="bg-gradient-to-br from-[#191510] to-[#121721] border-2 border-amber-500/45 rounded-xl p-6 space-y-6 shadow-[0_12px_40px_rgba(245,158,11,0.12)]">
@@ -482,12 +825,21 @@ export function ProfilePanel({
                   <CreatorBadge />
                 </div>
                 <p className="text-xs text-slate-300">
-                  Control total de moderación (Ban / Desban), anuncios globales, mapas en vivo y recompensas.
+                  Control total de moderación (Ban / Desban), códigos con límite, etiquetas exclusivas, anuncios y descarga offline.
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Button exclusively in the Admin Panel to download the offline standalone game */}
+              <button
+                onClick={handleDownloadOfflineHtml}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-500 via-amber-400 to-orange-500 hover:brightness-110 text-black text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-[0_0_20px_rgba(245,158,11,0.4)]"
+                title="Descargar versión offline jugable completa en un solo archivo HTML"
+              >
+                <Download className="w-4 h-4" /> Descargar HTML
+              </button>
+
               <button
                 onClick={handleGrantSelfAllSkins}
                 className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold flex items-center gap-1.5"
@@ -509,6 +861,90 @@ export function ProfilePanel({
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingMod ? 'animate-spin' : ''}`} /> Actualizar
               </button>
             </div>
+          </div>
+
+          {/* Promo Codes Creator Section with Redemption Limits */}
+          <div className="p-4 rounded-xl bg-[#0B0E14]/90 border border-amber-500/30 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+              <div className="flex items-center gap-2">
+                <Gift className="w-4 h-4 text-amber-400" />
+                <span className="text-sm font-bold text-white">Generador de Códigos Promocionales (con Límite de Usos)</span>
+              </div>
+              <span className="text-xs text-slate-400">Total activos: {promoCodesList.length}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Código (Letras/Números)</label>
+                <input
+                  value={newPromoCode}
+                  onChange={(e) => setNewPromoCode(e.target.value.toUpperCase())}
+                  placeholder="EJ: CREATOR5000"
+                  maxLength={16}
+                  className="w-full px-3 py-2 rounded bg-[#121721] border border-white/15 text-xs text-white uppercase font-mono tracking-wider outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Recompensa (CuboCoins)</label>
+                <input
+                  type="number"
+                  min={100}
+                  max={50000}
+                  step={100}
+                  value={newPromoCoins}
+                  onChange={(e) => setNewPromoCoins(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded bg-[#121721] border border-white/15 text-xs text-amber-300 font-mono outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Límite Máximo de Canjes</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={newPromoMaxUses}
+                  onChange={(e) => setNewPromoMaxUses(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded bg-[#121721] border border-white/15 text-xs text-sky-300 font-mono outline-none"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  disabled={creatingPromo || !newPromoCode.trim()}
+                  onClick={handleCreatePromoCode}
+                  className="w-full py-2 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold"
+                >
+                  {creatingPromo ? 'Creando...' : 'Crear Código'}
+                </button>
+              </div>
+            </div>
+
+            {promoCodesList.length > 0 && (
+              <div className="pt-2">
+                <div className="text-xs font-bold text-slate-300 mb-2">Códigos Activos en el Sistema</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {promoCodesList.map((pc) => (
+                    <div
+                      key={pc.code}
+                      className="p-2.5 rounded-lg bg-[#121721] border border-white/10 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-mono font-bold text-amber-300 text-xs tracking-wider">{pc.code}</div>
+                        <div className="text-[10px] text-slate-400">
+                          +{pc.coins.toLocaleString()} Coins · <span className="text-sky-300">{pc.usedCount || 0} / {pc.maxUses} canjes</span>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleDeletePromoCode(pc.code)}
+                        className="p-1.5 rounded hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition-colors"
+                        title="Eliminar código"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Live Broadcast & Force Map */}
@@ -601,14 +1037,22 @@ export function ProfilePanel({
                           {op.team} · {op.roomName}
                         </div>
                       </div>
-                      {op.id !== profile.uid && !op.isCreator && (
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
-                          onClick={() => handleKickOnlineOnly(op.id, op.name)}
-                          className="px-2.5 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-semibold shrink-0 flex items-center gap-1"
+                          onClick={() => setTagModalTarget({ uid: op.id, name: op.name })}
+                          className="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30 font-semibold flex items-center gap-1"
                         >
-                          <Ban className="w-3 h-3" /> Expulsar/Ban
+                          <Tag className="w-3 h-3" /> Dar TAG
                         </button>
-                      )}
+                        {op.id !== profile.uid && !op.isCreator && (
+                          <button
+                            onClick={() => handleKickOnlineOnly(op.id, op.name)}
+                            className="px-2.5 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-semibold flex items-center gap-1"
+                          >
+                            <Ban className="w-3 h-3" /> Ban
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -638,7 +1082,7 @@ export function ProfilePanel({
                       />
                       <div className="min-w-0">
                         <div className="font-semibold text-white flex items-center gap-1.5 truncate">
-                          <span>{p.username}</span>
+                          <span>{p.clanTag ? `[${p.clanTag}] ` : ''}{p.username}</span>
                           {p.role === 'creator' && <CreatorBadge compact />}
                           {p.banned && (
                             <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase">
@@ -646,8 +1090,8 @@ export function ProfilePanel({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono-num truncate">
-                          {p.mmr} MMR · {p.coins.toLocaleString()} Coins · {p.uid.slice(0, 12)}
+                        <div className="text-[11px] text-slate-400 font-mono truncate">
+                          {p.mmr} MMR · {p.coins.toLocaleString()} Coins · UID: {p.uid.slice(0, 12)}...
                         </div>
                         {p.banned && p.banReason && (
                           <div className="text-[10px] text-red-300 truncate">Motivo: {p.banReason}</div>
@@ -658,10 +1102,16 @@ export function ProfilePanel({
                     {p.role !== 'creator' && p.uid !== profile.uid && (
                       <div className="flex items-center gap-2 shrink-0">
                         <button
-                          onClick={() => handleGrantPlayerCoins(p, 1000)}
-                          className="px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-semibold"
+                          onClick={() => setTagModalTarget({ uid: p.uid, name: p.username })}
+                          className="px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-semibold flex items-center gap-1"
                         >
-                          +1,000 Coins
+                          <Tag className="w-3.5 h-3.5" /> Dar TAG
+                        </button>
+                        <button
+                          onClick={() => handleGrantPlayerCoins(p, 1000)}
+                          className="px-2.5 py-1.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 font-semibold"
+                        >
+                          +1k Coins
                         </button>
                         {p.banned ? (
                           <button
@@ -683,6 +1133,60 @@ export function ProfilePanel({
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal to Assign Exclusive Tag */}
+      {tagModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121721] border border-amber-500/40 rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Tag className="w-5 h-5 text-amber-400" />
+                <h4 className="text-base font-bold text-white">Asignar TAG Exclusivo</h4>
+              </div>
+              <button
+                onClick={() => setTagModalTarget(null)}
+                className="text-slate-400 hover:text-white font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300">
+              Selecciona o escribe una etiqueta exclusiva para <strong className="text-amber-300">{tagModalTarget.name}</strong>. Aparecerá en el chat, marcadores y sala.
+            </p>
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap gap-2">
+              {['CREATOR', 'DEV', 'VIP', 'PRO', 'MVP', 'MOD', 'ELITE'].map((preset) => (
+                <button
+                  key={preset}
+                  onClick={() => handleApplyTag(preset)}
+                  className="px-2.5 py-1 rounded bg-[#0B0E14] border border-amber-500/30 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-mono font-bold transition-all"
+                >
+                  [{preset}]
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value.toUpperCase())}
+                placeholder="Personalizado (ej: TITAN)"
+                maxLength={6}
+                className="flex-1 px-3 py-2 rounded bg-[#0B0E14] border border-white/15 text-xs text-white uppercase font-mono tracking-wider outline-none focus:border-amber-400"
+              />
+              <button
+                disabled={!tagInput.trim()}
+                onClick={() => handleApplyTag()}
+                className="px-4 py-2 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold"
+              >
+                Asignar
+              </button>
             </div>
           </div>
         </div>

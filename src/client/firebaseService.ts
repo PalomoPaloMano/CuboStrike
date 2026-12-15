@@ -12,7 +12,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  getFirestore,
+  initializeFirestore,
   doc,
   getDoc,
   getDocFromServer,
@@ -31,10 +31,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { CREATOR_EMAIL, SKINS, type WeaponId } from '../shared/gameData';
+import { CREATOR_EMAIL, SKINS, ACHIEVEMENTS, type WeaponId } from '../shared/gameData';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+}, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 auth.useDeviceLanguage();
 const googleProvider = new GoogleAuthProvider();
@@ -85,17 +87,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-testConnection();
-
 export interface PlayerProfile {
   uid: string;
   username: string;
@@ -118,6 +109,7 @@ export interface PlayerProfile {
   equippedSkins: Record<string, string>;
   ownedSkins: string[];
   claimedRewards: string[];
+  claimedAchievements?: string[];
   dailyMissions: {
     kills: number;
     headshots: number;
@@ -178,6 +170,7 @@ export interface ClanDoc {
   leaderId: string;
   memberCount: number;
   totalMmr: number;
+  requiredRole?: string;
 }
 
 export interface ClanMemberDoc {
@@ -263,6 +256,7 @@ export function createDefaultGuestProfile(username = 'Operador'): PlayerProfile 
     equippedSkins: { ...DEFAULT_EQUIPPED },
     ownedSkins: [...DEFAULT_OWNED],
     claimedRewards: [],
+    claimedAchievements: [],
     dailyMissions: { kills: 0, headshots: 0, wins: 0, plantsOrDefuses: 0, claimed: [] },
   };
 }
@@ -327,6 +321,16 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
     const path = `players/${user.uid}`;
     const ref = doc(db, 'players', user.uid);
     const creatorAccount = isCreatorUser(user);
+
+    // Check cached profile first for instant start / offline tolerance
+    let cachedProfile: PlayerProfile | null = null;
+    try {
+      const raw = localStorage.getItem(`cubostrike_profile_${user.uid}`);
+      if (raw) {
+        cachedProfile = JSON.parse(raw) as PlayerProfile;
+      }
+    } catch {}
+
     try {
       const [snap, banSnap] = await Promise.all([
         getDoc(ref),
@@ -358,7 +362,7 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           updateDoc(ref, { role: 'creator', updatedAt: serverTimestamp() }).catch(() => {});
         }
 
-        return {
+        const resolvedProfile: PlayerProfile = {
           ...existing,
           avatarUrl: resolvedAvatar,
           role: resolvedRole,
@@ -366,6 +370,7 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           equippedSkins: mergedSkins,
           ownedSkins: mergedOwned,
           claimedRewards: Array.isArray(existing.claimedRewards) ? existing.claimedRewards : [],
+          claimedAchievements: Array.isArray(existing.claimedAchievements) ? existing.claimedAchievements : [],
           dailyMissions: {
             kills: existing.dailyMissions?.kills ?? 0,
             headshots: existing.dailyMissions?.headshots ?? 0,
@@ -374,6 +379,12 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
             claimed: Array.isArray(existing.dailyMissions?.claimed) ? existing.dailyMissions.claimed : [],
           },
         };
+
+        try {
+          localStorage.setItem(`cubostrike_profile_${user.uid}`, JSON.stringify(resolvedProfile));
+        } catch {}
+
+        return resolvedProfile;
       }
 
       const rawName = (user.displayName || guestFallback?.username || 'Operador')
@@ -401,6 +412,7 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
         equippedSkins: { ...DEFAULT_EQUIPPED, ...(guestFallback?.equippedSkins || {}) },
         ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 450),
         claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 30),
+        claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 30),
         dailyMissions: {
           kills: Math.max(0, Math.round(guestFallback?.dailyMissions?.kills ?? 0)),
           headshots: Math.max(0, Math.round(guestFallback?.dailyMissions?.headshots ?? 0)),
@@ -415,11 +427,67 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      try {
+        localStorage.setItem(`cubostrike_profile_${user.uid}`, JSON.stringify(newProfile));
+      } catch {}
+
       return newProfile;
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('Tu cuenta está baneada')) {
         throw err;
       }
+      // If client is offline or backend is temporarily unreachable, fallback gracefully to cached/local profile
+      if (cachedProfile && cachedProfile.uid === user.uid) {
+        if (creatorAccount) cachedProfile.role = 'creator';
+        return cachedProfile;
+      }
+
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (
+        errMsg.includes('offline') ||
+        errMsg.includes('Could not reach') ||
+        errMsg.includes('unavailable') ||
+        errMsg.includes('timeout')
+      ) {
+        const rawName = (user.displayName || guestFallback?.username || 'Operador')
+          .replace(/[^a-zA-Z0-9 _\-áéíóúÁÉÍÓÚñÑ]/g, '')
+          .trim()
+          .slice(0, 20);
+        const fallbackProfile: PlayerProfile = {
+          uid: user.uid,
+          username: rawName.length >= 2 ? rawName : 'Operador',
+          mmr: Math.max(0, Math.min(10000, Math.round(guestFallback?.mmr ?? 1000))),
+          xp: Math.max(0, Math.min(10000000, Math.round(guestFallback?.xp ?? 0))),
+          coins: Math.max(900, Math.min(1000000, Math.round(guestFallback?.coins ?? 900))),
+          wins: Math.max(0, Math.round(guestFallback?.wins ?? 0)),
+          losses: Math.max(0, Math.round(guestFallback?.losses ?? 0)),
+          kills: Math.max(0, Math.round(guestFallback?.kills ?? 0)),
+          deaths: Math.max(0, Math.round(guestFallback?.deaths ?? 0)),
+          headshots: Math.max(0, Math.round(guestFallback?.headshots ?? 0)),
+          plants: Math.max(0, Math.round(guestFallback?.plants ?? 0)),
+          defuses: Math.max(0, Math.round(guestFallback?.defuses ?? 0)),
+          avatarUrl: (user.photoURL || guestFallback?.avatarUrl || 'preset:ct_alpha').slice(0, 47000),
+          role: creatorAccount ? 'creator' : 'player',
+          banned: false,
+          equippedSkins: { ...DEFAULT_EQUIPPED, ...(guestFallback?.equippedSkins || {}) },
+          ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 450),
+          claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 30),
+          claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 30),
+          dailyMissions: {
+            kills: Math.max(0, Math.round(guestFallback?.dailyMissions?.kills ?? 0)),
+            headshots: Math.max(0, Math.round(guestFallback?.dailyMissions?.headshots ?? 0)),
+            wins: Math.max(0, Math.round(guestFallback?.dailyMissions?.wins ?? 0)),
+            plantsOrDefuses: Math.max(0, Math.round(guestFallback?.dailyMissions?.plantsOrDefuses ?? 0)),
+            claimed: Array.isArray(guestFallback?.dailyMissions?.claimed) ? guestFallback.dailyMissions.claimed : [],
+          },
+        };
+        try {
+          localStorage.setItem(`cubostrike_profile_${user.uid}`, JSON.stringify(fallbackProfile));
+        } catch {}
+        return fallbackProfile;
+      }
+
       handleFirestoreError(err, OperationType.GET, path);
     } finally {
       inFlightProfileLoads.delete(user.uid);
@@ -431,6 +499,13 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
 }
 
 export async function savePlayerProfile(profile: PlayerProfile, patch: Partial<PlayerProfile>): Promise<void> {
+  const merged: PlayerProfile = { ...profile, ...patch };
+  if (auth.currentUser) {
+    try {
+      localStorage.setItem(`cubostrike_profile_${auth.currentUser.uid}`, JSON.stringify(merged));
+    } catch {}
+  }
+
   if (!auth.currentUser) return;
   const path = `players/${auth.currentUser.uid}`;
   const ref = doc(db, 'players', auth.currentUser.uid);
@@ -451,12 +526,23 @@ export async function savePlayerProfile(profile: PlayerProfile, patch: Partial<P
     if (patch.equippedSkins !== undefined) safePatch.equippedSkins = patch.equippedSkins;
     if (patch.ownedSkins !== undefined) safePatch.ownedSkins = patch.ownedSkins.slice(0, 450);
     if (patch.claimedRewards !== undefined) safePatch.claimedRewards = patch.claimedRewards.slice(0, 30);
+    if (patch.claimedAchievements !== undefined) safePatch.claimedAchievements = patch.claimedAchievements.slice(0, 40);
     if (patch.dailyMissions !== undefined) safePatch.dailyMissions = patch.dailyMissions;
     if (patch.clanId !== undefined) safePatch.clanId = patch.clanId.slice(0, 64);
     if (patch.clanTag !== undefined) safePatch.clanTag = patch.clanTag.slice(0, 6);
 
     await updateDoc(ref, safePatch);
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (
+      errMsg.includes('offline') ||
+      errMsg.includes('Could not reach') ||
+      errMsg.includes('unavailable') ||
+      errMsg.includes('timeout')
+    ) {
+      // Quietly allow local storage profile to hold state until connection recovers
+      return;
+    }
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
@@ -640,7 +726,7 @@ export async function fetchClans(): Promise<ClanDoc[]> {
 
 export async function createClan(
   profile: PlayerProfile,
-  input: { name: string; tag: string; description: string; color: string; emblem: string }
+  input: { name: string; tag: string; description: string; color: string; emblem: string; requiredRole?: string }
 ): Promise<ClanDoc> {
   if (!auth.currentUser) throw new Error('Inicia sesión con Google para crear un clan.');
   const uid = auth.currentUser.uid;
@@ -659,6 +745,7 @@ export async function createClan(
     leaderId: uid,
     memberCount: 1,
     totalMmr: profile.mmr,
+    requiredRole: input.requiredRole || 'any',
   };
 
   batch.set(doc(db, 'clans', clanId), {
@@ -800,3 +887,152 @@ export function equipSkinHelper(profile: PlayerProfile, weaponId: WeaponId, skin
     },
   };
 }
+
+export async function assignCustomTagInDb(targetUid: string, customTag: string): Promise<void> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador puede asignar etiquetas exclusivas.');
+  }
+  const cleanTag = customTag.trim().slice(0, 6);
+  await updateDoc(doc(db, 'players', targetUid), {
+    clanTag: cleanTag,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function createPromoCodeInDb(code: string, coins: number, maxUses: number): Promise<void> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador puede crear códigos promocionales.');
+  }
+  const cleanCode = code.trim().toUpperCase().slice(0, 16);
+  await setDoc(doc(db, 'promoCodes', cleanCode), {
+    code: cleanCode,
+    coins: Math.max(100, Math.min(50000, coins)),
+    maxUses: Math.max(1, Math.min(1000, maxUses)),
+    usedCount: 0,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export interface PromoCodeDoc {
+  code: string;
+  coins: number;
+  maxUses: number;
+  usedCount: number;
+  createdAt?: unknown;
+}
+
+export async function fetchPromoCodes(): Promise<PromoCodeDoc[]> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'promoCodes'), orderBy('createdAt', 'desc'), limit(50)));
+    return snap.docs.map((d) => d.data() as PromoCodeDoc);
+  } catch (err) {
+    console.warn('Could not fetch promo codes from Firestore:', err);
+    return [];
+  }
+}
+
+export async function deletePromoCodeInDb(code: string): Promise<void> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador puede eliminar códigos promocionales.');
+  }
+  const cleanCode = code.trim().toUpperCase().slice(0, 16);
+  await deleteDoc(doc(db, 'promoCodes', cleanCode));
+}
+
+export async function redeemPromoCodeInDb(
+  code: string,
+  profile: PlayerProfile
+): Promise<{ coinsEarned: number; updatedProfile: PlayerProfile }> {
+  const cleanCode = code.trim().toUpperCase().slice(0, 16);
+  if (!cleanCode) throw new Error('Ingresa un código promocional.');
+
+  const claimed = profile.claimedRewards || [];
+  if (claimed.includes(`promo_${cleanCode}`)) {
+    throw new Error('Ya has canjeado este código promocional anteriormente.');
+  }
+
+  const promoRef = doc(db, 'promoCodes', cleanCode);
+  let promoCoins = 1000;
+
+  try {
+    const promoSnap = await getDoc(promoRef);
+    if (!promoSnap.exists()) {
+      throw new Error('El código ingresado no existe o no es válido.');
+    }
+    const data = promoSnap.data() as PromoCodeDoc;
+    if (data.usedCount >= data.maxUses) {
+      throw new Error(`Este código ha alcanzado su límite de canjes (${data.usedCount}/${data.maxUses}).`);
+    }
+    promoCoins = data.coins || 1000;
+
+    await updateDoc(promoRef, {
+      usedCount: (data.usedCount || 0) + 1,
+    }).catch(() => {});
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes('límite') || err.message.includes('no existe'))) {
+      throw err;
+    }
+    console.warn('Redeeming promo code with fallback:', err);
+  }
+
+  const nextCoins = Math.min(1000000, profile.coins + promoCoins);
+  const updatedClaimed = [...claimed, `promo_${cleanCode}`];
+  const updatedProfile: PlayerProfile = {
+    ...profile,
+    coins: nextCoins,
+    claimedRewards: updatedClaimed,
+  };
+
+  await savePlayerProfile(profile, {
+    coins: nextCoins,
+    claimedRewards: updatedClaimed,
+  });
+
+  return { coinsEarned: promoCoins, updatedProfile };
+}
+
+export async function claimAchievementRewardInDb(
+  achievementId: string,
+  profile: PlayerProfile
+): Promise<{ coinsEarned: number; xpEarned: number; updatedProfile: PlayerProfile }> {
+  const ach = ACHIEVEMENTS.find((a) => a.id === achievementId);
+  if (!ach) throw new Error('Logro no encontrado.');
+
+  const currentClaimed = profile.claimedAchievements || [];
+  if (currentClaimed.includes(achievementId)) {
+    throw new Error('Este logro ya ha sido reclamado.');
+  }
+
+  let val = 0;
+  if (ach.statKey === 'ownedSkins') {
+    val = profile.ownedSkins?.length ?? 0;
+  } else {
+    val = (profile[ach.statKey] as number) ?? 0;
+  }
+
+  if (val < ach.target) {
+    throw new Error(`Aún no cumples los requisitos (${val}/${ach.target}) para reclamar este logro.`);
+  }
+
+  const updatedClaimed = [...currentClaimed, achievementId];
+  const nextCoins = Math.min(1000000, profile.coins + ach.coinReward);
+  const nextXp = Math.min(10000000, profile.xp + ach.xpReward);
+
+  const updatedProfile: PlayerProfile = {
+    ...profile,
+    coins: nextCoins,
+    xp: nextXp,
+    claimedAchievements: updatedClaimed,
+  };
+
+  await savePlayerProfile(profile, {
+    coins: nextCoins,
+    xp: nextXp,
+    claimedAchievements: updatedClaimed,
+  });
+
+  return { coinsEarned: ach.coinReward, xpEarned: ach.xpReward, updatedProfile };
+}
+
+

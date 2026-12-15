@@ -52,7 +52,7 @@ service cloud.firestore {
         'uid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
         'kills', 'deaths', 'headshots', 'plants', 'defuses',
         'clanId', 'clanTag', 'avatarUrl', 'role', 'banned', 'banReason',
-        'equippedSkins', 'ownedSkins', 'claimedRewards', 'dailyMissions',
+        'equippedSkins', 'ownedSkins', 'claimedRewards', 'claimedAchievements', 'dailyMissions',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
@@ -76,6 +76,7 @@ service cloud.firestore {
       && data.equippedSkins is map && data.equippedSkins.keys().size() <= 60
       && data.ownedSkins is list && data.ownedSkins.size() <= 450 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
       && data.claimedRewards is list && data.claimedRewards.size() <= 30 && (data.claimedRewards.size() == 0 || data.claimedRewards[0] is string)
+      && (!('claimedAchievements' in data) || (data.claimedAchievements is list && data.claimedAchievements.size() <= 40 && (data.claimedAchievements.size() == 0 || data.claimedAchievements[0] is string)))
       && data.dailyMissions is map && data.dailyMissions.keys().size() <= 12
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -192,12 +193,12 @@ service cloud.firestore {
               'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
               'kills', 'deaths', 'headshots', 'plants', 'defuses',
               'clanId', 'clanTag', 'avatarUrl', 'role', 'equippedSkins', 'ownedSkins',
-              'claimedRewards', 'dailyMissions', 'updatedAt'
+              'claimedRewards', 'claimedAchievements', 'dailyMissions', 'updatedAt'
             ]))
           ||
           (isCreator()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'banned', 'banReason', 'coins', 'mmr', 'ownedSkins', 'role', 'updatedAt'
+              'banned', 'banReason', 'coins', 'mmr', 'ownedSkins', 'role', 'clanTag', 'updatedAt'
             ]))
         );
     }
@@ -325,5 +326,18 @@ service cloud.firestore {
         && incoming().id == matchId
         && incoming().createdAt == request.time;
     }
+
+    // --- Promo Codes Collection ---
+    match /promoCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isCreator();
+      allow create, delete: if isCreator() && isValidId(code);
+      allow update: if (isCreator() && isValidId(code))
+        || (isSignedIn() && isValidId(code)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount'])
+            && incoming().usedCount == existing().usedCount + 1
+            && incoming().usedCount <= existing().maxUses);
+    }
   }
 }
+

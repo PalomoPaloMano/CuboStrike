@@ -39,6 +39,7 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
   const [newDesc, setNewDesc] = useState('');
   const [newColor, setNewColor] = useState(CLAN_COLORS[0]);
   const [newEmblem, setNewEmblem] = useState(CLAN_EMBLEMS[0]);
+  const [newRequiredRole, setNewRequiredRole] = useState('any');
 
   const loadClans = async () => {
     if (!isSignedIn) return;
@@ -105,6 +106,7 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
         description: newDesc.trim() || 'Clan competitivo de CuboStrike',
         color: newColor,
         emblem: newEmblem,
+        requiredRole: newRequiredRole,
       });
       onClanChanged(created.id, created.tag);
       setCreating(false);
@@ -312,6 +314,21 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                   ))}
                 </div>
               </div>
+              <div className="md:col-span-2">
+                <label className="text-xs text-slate-400 block mb-1">Rol Requerido para Reclutar</label>
+                <select
+                  value={newRequiredRole}
+                  onChange={(e) => setNewRequiredRole(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/10 text-sm text-white outline-none"
+                >
+                  <option value="any">Cualquier Rol (Abierto)</option>
+                  <option value="creator">Creador</option>
+                  <option value="developer">Developer (Dev)</option>
+                  <option value="content_creator">Creador de Contenido</option>
+                  <option value="vip">VIP</option>
+                </select>
+              </div>
+
               <div className="md:col-span-2 flex justify-end gap-2">
                 <button onClick={() => setCreating(false)} className="px-4 py-2 rounded bg-slate-800 text-xs text-white">
                   Cancelar

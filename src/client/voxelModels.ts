@@ -60,43 +60,49 @@ function buildArticulatedHand(
   matGloveAcc: THREE.Material,
   matSleeve: THREE.Material,
   matSkin: THREE.Material,
-  pose: 'grip' | 'support' | 'open'
+  pose: 'grip' | 'support' | 'open',
+  rotX = 0,
+  rotY = 0,
+  rotZ = 0
 ) {
   const handGroup = new THREE.Group();
   handGroup.position.set(hx, hy, hz);
+  if (rotX || rotY || rotZ) {
+    handGroup.rotation.set(rotX, rotY, rotZ);
+  }
   const sign = side === 'right' ? 1 : -1;
 
   if (pose === 'grip') {
     // Palm wrapping pistol/rifle grip
-    addBox(handGroup, 0.088, 0.072, 0.11, 0, 0, 0, matGlove, 0.14, 0, 0);
+    addBox(handGroup, 0.088, 0.072, 0.11, 0, 0, 0, matGlove, 0.12, 0, 0);
     // Reinforced knuckle guard
-    addBox(handGroup, 0.092, 0.022, 0.044, 0, 0.036, -0.024, matGloveAcc, 0.14, 0, 0);
-    // Thumb & curled fingers
-    addBox(handGroup, 0.028, 0.032, 0.068, -0.046 * sign, 0.025, -0.015, matGloveSec, 0.12, 0.25 * sign, 0);
-    addBox(handGroup, 0.028, 0.056, 0.048, 0.036 * sign, -0.008, -0.032, matGloveSec, 0.14, 0, 0);
-    // Wrist strap + cuff + forearm sleeve visible into bottom corner
-    addBox(handGroup, 0.094, 0.082, 0.038, 0.006 * sign, -0.005, 0.072, matGloveAcc, 0.16, -0.1 * sign, 0);
-    addBox(handGroup, 0.086, 0.076, 0.035, 0.01 * sign, -0.006, 0.095, matSkin, 0.16, -0.1 * sign, 0);
-    addBox(handGroup, 0.104, 0.098, 0.28, 0.052 * sign, -0.03, 0.22, matSleeve, 0.18, -0.24 * sign, 0);
+    addBox(handGroup, 0.092, 0.022, 0.044, 0, 0.036, -0.024, matGloveAcc, 0.12, 0, 0);
+    // Thumb & curled fingers around handle
+    addBox(handGroup, 0.028, 0.032, 0.068, -0.046 * sign, 0.025, -0.015, matGloveSec, 0.1, 0.22 * sign, 0);
+    addBox(handGroup, 0.028, 0.056, 0.048, 0.036 * sign, -0.008, -0.032, matGloveSec, 0.12, 0, 0);
+    // Wrist strap + cuff + forearm sleeve pointing smoothly toward bottom screen corner
+    addBox(handGroup, 0.094, 0.082, 0.038, 0.006 * sign, -0.005, 0.072, matGloveAcc, 0.14, -0.08 * sign, 0);
+    addBox(handGroup, 0.086, 0.076, 0.035, 0.01 * sign, -0.006, 0.095, matSkin, 0.14, -0.08 * sign, 0);
+    addBox(handGroup, 0.104, 0.098, 0.28, 0.048 * sign, -0.032, 0.22, matSleeve, 0.18, -0.18 * sign, 0);
   } else if (pose === 'support') {
-    // Left support hand cupping handguard / barrel shroud
-    addBox(handGroup, 0.086, 0.068, 0.11, 0, 0, 0, matGlove, 0.08, 0.32, 0);
-    addBox(handGroup, 0.09, 0.022, 0.046, 0, 0.032, -0.02, matGloveAcc, 0.08, 0.32, 0);
-    addBox(handGroup, 0.028, 0.032, 0.064, 0.046, 0.028, -0.015, matGloveSec, 0.1, -0.22, 0);
-    addBox(handGroup, 0.07, 0.026, 0.038, -0.015, -0.028, -0.038, matGloveSec, 0.2, 0.32, 0);
-    addBox(handGroup, 0.092, 0.08, 0.036, -0.028, -0.006, 0.068, matGloveAcc, 0.15, 0.42, 0);
-    addBox(handGroup, 0.084, 0.074, 0.032, -0.038, -0.008, 0.09, matSkin, 0.15, 0.42, 0);
-    addBox(handGroup, 0.104, 0.098, 0.3, -0.11, -0.025, 0.21, matSleeve, 0.2, 0.48, 0);
+    // Left support hand cupping handguard / barrel shroud cleanly
+    addBox(handGroup, 0.086, 0.068, 0.11, 0, 0, 0, matGlove, 0.06, 0.18, 0);
+    addBox(handGroup, 0.09, 0.022, 0.046, 0, 0.032, -0.02, matGloveAcc, 0.06, 0.18, 0);
+    addBox(handGroup, 0.028, 0.032, 0.064, 0.046, 0.028, -0.015, matGloveSec, 0.08, -0.14, 0);
+    addBox(handGroup, 0.07, 0.026, 0.038, -0.015, -0.028, -0.038, matGloveSec, 0.12, 0.18, 0);
+    addBox(handGroup, 0.092, 0.08, 0.036, -0.022, -0.006, 0.068, matGloveAcc, 0.12, 0.24, 0);
+    addBox(handGroup, 0.084, 0.074, 0.032, -0.028, -0.008, 0.09, matSkin, 0.12, 0.24, 0);
+    addBox(handGroup, 0.098, 0.092, 0.28, -0.072, -0.035, 0.22, matSleeve, 0.2, 0.22, 0);
   } else {
     // Open tactical off-hand visible on left side for knives/grenades
-    addBox(handGroup, 0.088, 0.062, 0.11, 0, 0, 0, matGlove, -0.1, 0.36, -0.18);
-    addBox(handGroup, 0.092, 0.022, 0.046, 0, 0.03, -0.02, matGloveAcc, -0.1, 0.36, -0.18);
+    addBox(handGroup, 0.088, 0.062, 0.11, 0, 0, 0, matGlove, -0.08, 0.26, -0.12);
+    addBox(handGroup, 0.092, 0.022, 0.046, 0, 0.03, -0.02, matGloveAcc, -0.08, 0.26, -0.12);
     for (let f = -1.5; f <= 1.5; f += 1) {
-      addBox(handGroup, 0.018, 0.022, 0.056, f * 0.022, -0.006, -0.072, matGloveSec, 0.32, 0.36, -0.18);
+      addBox(handGroup, 0.018, 0.022, 0.056, f * 0.022, -0.006, -0.072, matGloveSec, 0.24, 0.26, -0.12);
     }
-    addBox(handGroup, 0.026, 0.028, 0.06, 0.048, 0.005, -0.025, matGloveSec, 0.1, 0.05, 0);
-    addBox(handGroup, 0.092, 0.076, 0.038, -0.025, -0.006, 0.068, matGloveAcc, 0.12, 0.42, 0);
-    addBox(handGroup, 0.102, 0.096, 0.28, -0.095, -0.025, 0.195, matSleeve, 0.18, 0.46, 0);
+    addBox(handGroup, 0.026, 0.028, 0.06, 0.048, 0.005, -0.025, matGloveSec, 0.08, 0.04, 0);
+    addBox(handGroup, 0.092, 0.076, 0.038, -0.022, -0.006, 0.068, matGloveAcc, 0.1, 0.28, 0);
+    addBox(handGroup, 0.098, 0.092, 0.26, -0.078, -0.03, 0.19, matSleeve, 0.18, 0.32, 0);
   }
 
   group.add(handGroup);
@@ -127,66 +133,121 @@ export function attachFirstPersonHands(
     weaponId === 'glock' ||
     weaponId === 'cz75' ||
     weaponId === 'deagle' ||
-    weaponId === 'fiveseven' ||
-    weaponId === 'mac10';
+    weaponId === 'fiveseven';
 
   if (weaponId === 'dualies') {
-    buildArticulatedHand(group, 'right', 0.0, -0.055, 0.085, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip');
-    buildArticulatedHand(group, 'left', -0.46, -0.055, 0.085, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip');
+    buildArticulatedHand(group, 'right', 0.0, -0.075, 0.085, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.16, 0, 0);
+    buildArticulatedHand(group, 'left', -0.42, -0.075, 0.085, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.16, 0, 0);
     return;
   }
 
-  // Right gripping hand positioned visibly inside 1P camera frame
-  const rightGripZ = isMelee ? 0.08 : isGrenade ? 0.03 : isPistol ? 0.075 : 0.115;
-  const rightGripY = isMelee ? -0.02 : isGrenade ? -0.045 : -0.055;
-  buildArticulatedHand(
-    group,
-    'right',
-    0.0,
-    rightGripY,
-    rightGripZ,
-    matGlove,
-    matGloveSec,
-    matGloveAcc,
-    matSleeve,
-    matSkin,
-    'grip'
-  );
-
-  if (isMelee || isGrenade) {
-    // Prominent tactical left off-hand visible in bottom-left viewport
-    buildArticulatedHand(
-      group,
-      'left',
-      -0.38,
-      -0.05,
-      0.04,
-      matGlove,
-      matGloveSec,
-      matGloveAcc,
-      matSleeve,
-      matSkin,
-      'open'
-    );
-  } else {
-    // Left support hand cradling slide or forward handguard
-    const supportX = isPistol ? -0.042 : -0.052;
-    const supportY = isPistol ? -0.082 : -0.032;
-    const supportZ = isPistol ? 0.045 : -0.17;
-    buildArticulatedHand(
-      group,
-      'left',
-      supportX,
-      supportY,
-      supportZ,
-      matGlove,
-      matGloveSec,
-      matGloveAcc,
-      matSleeve,
-      matSkin,
-      'support'
-    );
+  if (isMelee) {
+    buildArticulatedHand(group, 'right', 0.0, -0.03, 0.08, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.1, 0, 0);
+    buildArticulatedHand(group, 'left', -0.36, -0.05, 0.06, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'open');
+    return;
   }
+
+  if (isGrenade) {
+    buildArticulatedHand(group, 'right', 0.0, -0.045, 0.03, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.08, 0, 0);
+    buildArticulatedHand(group, 'left', -0.34, -0.05, 0.06, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'open');
+    return;
+  }
+
+  if (isPistol) {
+    // Two-handed tactical pistol grip (left hand wraps around right hand base)
+    buildArticulatedHand(group, 'right', 0.0, -0.075, 0.08, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.2, 0, 0);
+    buildArticulatedHand(group, 'left', -0.038, -0.09, 0.065, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'support', -0.14, 0.12, 0);
+    return;
+  }
+
+  // Primary Long Guns: calibrate right grip and left support per weapon
+  let rightY = -0.095;
+  let rightZ = 0.115;
+  let rightRotX = -0.22;
+
+  let supportX = -0.046;
+  let supportY = -0.04;
+  let supportZ = -0.31;
+  let supportRotX = 0.06;
+  let supportRotY = 0.12;
+
+  if (weaponId === 'ak47') {
+    rightY = -0.1;
+    rightZ = 0.118;
+    rightRotX = -0.24;
+    // AK-47 banana magazine is at z = -0.12 to -0.17; wooden handguard is at z = -0.32
+    supportX = -0.045;
+    supportY = -0.042;
+    supportZ = -0.315;
+    supportRotX = 0.08;
+    supportRotY = 0.1;
+  } else if (weaponId === 'm4a1') {
+    rightY = -0.095;
+    rightZ = 0.115;
+    rightRotX = -0.22;
+    supportX = -0.048;
+    supportY = -0.038;
+    supportZ = -0.29;
+  } else if (weaponId === 'aug') {
+    // AUG vertical foregrip at z = -0.34
+    supportX = -0.025;
+    supportY = -0.088;
+    supportZ = -0.34;
+    supportRotX = -0.12;
+  } else if (weaponId === 'sg553') {
+    supportX = -0.045;
+    supportY = -0.04;
+    supportZ = -0.275;
+  } else if (weaponId === 'famas') {
+    supportX = -0.045;
+    supportY = -0.04;
+    supportZ = -0.235;
+  } else if (weaponId === 'galil') {
+    supportX = -0.045;
+    supportY = -0.04;
+    supportZ = -0.285;
+  } else if (weaponId === 'awp' || weaponId === 'scout' || weaponId === 'scar20') {
+    rightY = -0.098;
+    rightZ = 0.12;
+    rightRotX = -0.22;
+    supportX = -0.046;
+    supportY = -0.045;
+    supportZ = weaponId === 'scout' ? -0.285 : -0.315;
+  } else if (weaponId === 'p90') {
+    rightY = -0.07;
+    rightZ = 0.06;
+    rightRotX = -0.18;
+    supportX = -0.038;
+    supportY = -0.062;
+    supportZ = -0.18;
+  } else if (
+    weaponId === 'mac10' ||
+    weaponId === 'mp5' ||
+    weaponId === 'mp7' ||
+    weaponId === 'ump45' ||
+    weaponId === 'bizon'
+  ) {
+    rightY = -0.085;
+    rightZ = 0.095;
+    rightRotX = -0.2;
+    supportX = -0.044;
+    supportY = -0.042;
+    supportZ = weaponId === 'mac10' ? -0.15 : -0.235;
+  } else if (weaponId === 'nova' || weaponId === 'xm1014') {
+    supportX = -0.048;
+    supportY = -0.048;
+    supportZ = -0.275;
+  } else if (weaponId === 'm249' || weaponId === 'negev') {
+    rightY = -0.105;
+    rightZ = 0.12;
+    rightRotX = -0.22;
+    supportX = -0.052;
+    supportY = -0.05;
+    supportZ = -0.31;
+  }
+
+  buildArticulatedHand(group, 'right', 0.0, rightY, rightZ, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', rightRotX, 0, 0);
+  buildArticulatedHand(group, 'left', supportX, supportY, supportZ, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'support', supportRotX, supportRotY, 0);
 }
 
 /**

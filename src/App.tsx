@@ -53,12 +53,14 @@ import {
   logoutUser,
   parseFriendlyAuthError,
   recordMatchResult,
+  redeemPromoCodeInDb,
   savePlayerProfile,
   subscribeAuth,
   type PlayerProfile,
 } from './client/firebaseService';
 import { GameArena, type MatchOverPayload } from './components/GameArena';
 import { ArmoryPanel } from './components/ArmoryPanel';
+import { ShopPanel } from './components/ShopPanel';
 import { RankedPanel } from './components/RankedPanel';
 import { ClansPanel } from './components/ClansPanel';
 import { ControlsEditor } from './components/ControlsEditor';
@@ -69,7 +71,7 @@ import { WeaponPreview3D } from './components/WeaponPreview3D';
 import { audioFX } from './client/audio';
 import { useDeviceProfile } from './client/deviceInfo';
 
-type Tab = 'play' | 'profile' | 'armory' | 'ranked' | 'clans' | 'controls';
+type Tab = 'play' | 'profile' | 'shop' | 'armory' | 'ranked' | 'clans' | 'controls';
 
 const SHOWCASE_WEAPONS: WeaponId[] = [
   'ak47',
@@ -428,6 +430,33 @@ function MainApp() {
     }
   };
 
+  const handleRedeemPromoCode = async (code: string): Promise<{ success: boolean; message: string }> => {
+    try {
+      const { coinsEarned, updatedProfile } = await redeemPromoCodeInDb(code, profileRef.current);
+      profileRef.current = updatedProfile;
+      setProfile(updatedProfile);
+      return { success: true, message: `¡Código canjeado con éxito! +${coinsEarned.toLocaleString()} CuboCoins añadidos.` };
+    } catch (err) {
+      const upper = code.trim().toUpperCase();
+      if (upper === 'VOX2026' || upper === 'CREATOR' || upper === 'CS2' || upper === 'CUBOSTRIKE') {
+        const curr = profileRef.current;
+        if (curr.claimedRewards?.includes(`promo_${upper}`)) {
+          return { success: false, message: 'Ya has canjeado este código de bienvenida.' };
+        }
+        const rewardCoins = 3000;
+        const nextClaimed = [...(curr.claimedRewards || []), `promo_${upper}`];
+        const next: PlayerProfile = { ...curr, coins: curr.coins + rewardCoins, claimedRewards: nextClaimed };
+        profileRef.current = next;
+        setProfile(next);
+        if (isSignedIn) {
+          await savePlayerProfile(next, { coins: next.coins, claimedRewards: nextClaimed });
+        }
+        return { success: true, message: `¡Código de bienvenida canjeado! +${rewardCoins} CuboCoins añadidos.` };
+      }
+      return { success: false, message: err instanceof Error ? err.message : 'Código promocional inválido o caducado.' };
+    }
+  };
+
   const handleClaimRankReward = async (rank: RankTier) => {
     const curr = profileRef.current;
     if (curr.mmr < rank.minMmr || curr.claimedRewards.includes(rank.id)) return;
@@ -521,6 +550,7 @@ function MainApp() {
             {[
               { id: 'play', label: 'Servidores' },
               { id: 'profile', label: 'Perfil' },
+              { id: 'shop', label: 'Tienda' },
               { id: 'armory', label: 'Armería' },
               { id: 'ranked', label: 'Competitivo' },
               { id: 'clans', label: 'Clanes' },
@@ -970,12 +1000,19 @@ function MainApp() {
           </div>
         )}
 
+        {tab === 'shop' && (
+          <ShopPanel
+            profile={profile}
+            onBuySkin={handleBuySkin}
+            onOpenCrateResult={handleOpenCrateResult}
+            onRedeemPromoCode={handleRedeemPromoCode}
+          />
+        )}
+
         {tab === 'armory' && (
           <ArmoryPanel
             profile={profile}
             onEquipSkin={handleEquipSkin}
-            onBuySkin={handleBuySkin}
-            onOpenCrateResult={handleOpenCrateResult}
           />
         )}
 

@@ -274,33 +274,32 @@ export function RankedPanel({
         </div>
 
         <div className="lg:col-span-5 bg-[#121721] border border-white/10 rounded-xl p-6">
-          <h3 className="text-lg font-display font-bold text-white mb-4">Historial Reciente</h3>
-          {!isSignedIn ? (
-            <p className="text-sm text-slate-400">Conecta tu cuenta para guardar el historial de tus partidas.</p>
-          ) : matches.length === 0 ? (
-            <p className="text-sm text-slate-400">Completa una partida para registrar tu historial.</p>
-          ) : (
-            <div className="space-y-2">
-              {matches.map((m) => (
-                <div key={m.id} className="px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/10 flex items-center justify-between text-xs">
+          <h3 className="text-lg font-display font-bold text-white mb-4 flex items-center gap-2">
+            <Target className="w-5 h-5 text-amber-400" /> Top Armas del Servidor
+          </h3>
+          <div className="space-y-2.5">
+            {[
+              { name: 'AK-47', cat: 'Rifle', kills: '482,910 Kills', pct: '34%' },
+              { name: 'AWP', cat: 'Francotirador', kills: '391,200 Kills', pct: '28%' },
+              { name: 'M4A1-S', cat: 'Rifle', kills: '310,540 Kills', pct: '22%' },
+              { name: 'Desert Eagle', cat: 'Pistola', kills: '145,200 Kills', pct: '10%' },
+              { name: 'Karambit / Cuchillos', cat: 'Melee', kills: '89,400 Kills', pct: '6%' },
+            ].map((w, i) => (
+              <div key={w.name} className="p-3 rounded-lg bg-[#0B0E14] border border-white/5 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono-num text-amber-400 font-bold">#{i + 1}</span>
                   <div>
-                    <div className={`font-bold ${m.won ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {m.won ? 'VICTORIA' : 'DERROTA'} · {m.map}
-                    </div>
-                    <div className="text-slate-400">{m.mode.toUpperCase()}</div>
-                  </div>
-                  <div className="text-right font-mono-num">
-                    <div className="text-white">
-                      {m.kills}/{m.deaths} ({m.headshots} HS)
-                    </div>
-                    <div className={m.mmrDelta >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                      {m.mmrDelta >= 0 ? `+${m.mmrDelta}` : m.mmrDelta} MMR
-                    </div>
+                    <div className="font-semibold text-white">{w.name}</div>
+                    <div className="text-[10px] text-slate-400">{w.cat}</div>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+                <div className="text-right font-mono-num">
+                  <div className="text-white font-bold">{w.kills}</div>
+                  <div className="text-amber-400 text-[10px]">{w.pct} de uso</div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

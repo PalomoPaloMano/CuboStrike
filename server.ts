@@ -553,6 +553,24 @@ function resolveCollisionCircle(mapId: MapId, x: number, z: number, radius = 0.5
   return { x: nx, z: nz };
 }
 
+function getFloorHeightAt(mapId: MapId, x: number, z: number): number {
+  const map = MAPS[mapId];
+  let floorY = 0;
+  for (const b of map.blocks) {
+    const minX = b.x - b.w / 2;
+    const maxX = b.x + b.w / 2;
+    const minZ = b.z - b.d / 2;
+    const maxZ = b.z + b.d / 2;
+    if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+      const topY = b.y + b.h / 2;
+      if (topY > floorY && topY <= 4) {
+        floorY = topY;
+      }
+    }
+  }
+  return floorY;
+}
+
 function broadcast(room: Room, payload: unknown, excludeId?: string) {
   const raw = JSON.stringify(payload);
   for (const [cid, ws] of room.clients) {
@@ -1134,6 +1152,7 @@ function tickRoom(room: Room, now: number) {
         const col = resolveCollisionCircle(room.mapId, nx, nz);
         bot.x = col.x;
         bot.z = col.z;
+        bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z);
 
         const wId = bot.activeWeapon;
         const fireCooldown = Math.max(0.42, WEAPONS[wId].fireRate * 3.9) * 1000;
@@ -1176,6 +1195,7 @@ function tickRoom(room: Room, now: number) {
           }
           bot.x = col.x;
           bot.z = col.z;
+          bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z);
         }
       }
     }
@@ -1443,6 +1463,29 @@ async function startServer() {
 
     if (action === 'unban' && typeof targetId === 'string' && targetId.trim()) {
       bannedUsers.delete(targetId.trim());
+      res.json({ ok: true });
+      return;
+    }
+
+    if (action === 'assign_tag' && typeof targetId === 'string' && typeof req.body.tag === 'string') {
+      const cleanId = targetId.trim();
+      const cleanTag = req.body.tag.trim().slice(0, 8);
+      for (const room of rooms.values()) {
+        let changed = false;
+        for (const p of room.players.values()) {
+          if (p.id === cleanId || p.uid === cleanId) {
+            p.clanTag = cleanTag;
+            changed = true;
+          }
+        }
+        if (changed) {
+          broadcast(room, {
+            type: 'player_tag_updated',
+            targetId: cleanId,
+            tag: cleanTag,
+          });
+        }
+      }
       res.json({ ok: true });
       return;
     }
