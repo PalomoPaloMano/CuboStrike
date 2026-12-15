@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Shield, Users, Send, LogOut, Plus } from 'lucide-react';
 import {
   createClan,
+  fetchClanById,
   fetchClanMembers,
   fetchClans,
   joinClan,
@@ -11,6 +12,7 @@ import {
   type ClanDoc,
   type ClanMemberDoc,
   type ClanMessageDoc,
+  type ClanRecruitRole,
   type PlayerProfile,
 } from '../client/firebaseService';
 
@@ -23,6 +25,7 @@ interface ClansPanelProps {
 
 const CLAN_COLORS = ['#F59E0B', '#38BDF8', '#EF4444', '#10B981', '#A855F7'];
 const CLAN_EMBLEMS = ['Escudo', 'Lobo', 'Dragón', 'Corona', 'Rayo'];
+const CLAN_ROLE_OPTIONS: ClanRecruitRole[] = ['Creador de contenido', 'Desarrollador', 'Creador', 'Editor', 'Streamer'];
 
 export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin }: ClansPanelProps) {
   const [clans, setClans] = useState<ClanDoc[]>([]);
@@ -39,6 +42,9 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
   const [newDesc, setNewDesc] = useState('');
   const [newColor, setNewColor] = useState(CLAN_COLORS[0]);
   const [newEmblem, setNewEmblem] = useState(CLAN_EMBLEMS[0]);
+  const [newRequiredRoles, setNewRequiredRoles] = useState<ClanRecruitRole[]>([]);
+  const [newMemberLimit, setNewMemberLimit] = useState(25);
+  const [newOpenRecruitment, setNewOpenRecruitment] = useState(true);
 
   const loadClans = async () => {
     if (!isSignedIn) return;
@@ -46,18 +52,20 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
       const list = await fetchClans();
       setClans(list);
       if (profile.clanId) {
-        const found = list.find((c) => c.id === profile.clanId) || null;
+        const found = await fetchClanById(profile.clanId);
         setMyClan(found);
-        if (found) {
-          const mems = await fetchClanMembers(found.id);
-          setMembers(mems);
+        if (found) setMembers(await fetchClanMembers(found.id));
+        else {
+          setMembers([]);
+          setErrMsg('No se pudo encontrar tu clan guardado. Comprueba tu conexión o vuelve a cargar.');
         }
       } else {
         setMyClan(null);
         setMembers([]);
+        setMessages([]);
       }
-    } catch {
-      // Handled gracefully
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'No se pudieron cargar los clanes.');
     }
   };
 
@@ -105,9 +113,13 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
         description: newDesc.trim() || 'Clan competitivo de CuboStrike',
         color: newColor,
         emblem: newEmblem,
+        requiredRoles: newRequiredRoles,
+        memberLimit: newMemberLimit,
+        openRecruitment: newOpenRecruitment,
       });
       onClanChanged(created.id, created.tag);
       setCreating(false);
+      setNewRequiredRoles([]);
       await loadClans();
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'No se pudo crear el clan');
@@ -137,6 +149,8 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
       await leaveClan(profile, myClan);
       onClanChanged('', '');
       await loadClans();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'No se pudo salir del clan.');
     } finally {
       setBusy(false);
     }
@@ -146,7 +160,12 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
     if (!myClan || !chatInput.trim()) return;
     const msg = chatInput;
     setChatInput('');
-    await sendClanMessage(myClan.id, profile, msg);
+    try {
+      await sendClanMessage(myClan.id, profile, msg);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
+      setChatInput(msg);
+    }
   };
 
   return (
@@ -170,9 +189,10 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                 <div>
                   <h2 className="text-2xl font-display font-bold text-white">{myClan.name}</h2>
                   <p className="text-xs text-slate-400">
-                    Emblema {myClan.emblem} · {myClan.memberCount} Miembros · {myClan.totalMmr} MMR Total
+                    Emblema {myClan.emblem} · {myClan.memberCount}/{myClan.memberLimit || 50} Miembros · {myClan.totalMmr} MMR Total
                   </p>
                   <p className="text-sm text-slate-300 mt-1">{myClan.description}</p>
+                  {myClan.requiredRoles?.length ? <div className="flex flex-wrap gap-1 mt-2">{myClan.requiredRoles.map((role) => <span key={role} className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/20 text-[10px] text-sky-300">Busca: {role}</span>)}</div> : null}
                 </div>
               </div>
               <button
@@ -196,7 +216,7 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-white">{m.username}</span>
-                      <span className="text-slate-400">· {m.role === 'leader' ? 'Líder' : 'Miembro'}</span>
+                      <span className="text-slate-400">· {m.role === 'leader' ? 'Líder' : m.role === 'officer' ? 'Oficial' : 'Miembro'}</span>
                     </div>
                     <span className="font-mono-num text-amber-400 font-bold">{m.mmr} MMR</span>
                   </div>
@@ -312,6 +332,34 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                   ))}
                 </div>
               </div>
+              <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-lg bg-[#0B0E14] border border-white/10">
+                <div>
+                  <label className="text-xs text-slate-300 block mb-2">Roles requeridos para entrar</label>
+                  <div className="flex flex-wrap gap-2">
+                    {CLAN_ROLE_OPTIONS.map((role) => (
+                      <label key={role} className="flex items-center gap-2 text-[11px] text-slate-300 px-2.5 py-1.5 rounded bg-[#121721] border border-white/10 cursor-pointer">
+                        <input type="checkbox" checked={newRequiredRoles.includes(role)}
+                          onChange={(e) => setNewRequiredRoles((current) => e.target.checked ? [...current, role] : current.filter((item) => item !== role))}
+                          className="accent-amber-500" />
+                        {role}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">Los perfiles deberán tener al menos una etiqueta coincidente asignada por el Creador.</p>
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs text-slate-300 block mb-1">Límite de miembros (5–50)</label>
+                    <input type="number" min={5} max={50} value={newMemberLimit}
+                      onChange={(e) => setNewMemberLimit(Math.max(5, Math.min(50, Number(e.target.value) || 5)))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#121721] border border-white/10 text-sm text-white outline-none" />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-slate-300">
+                    <input type="checkbox" checked={newOpenRecruitment} onChange={(e) => setNewOpenRecruitment(e.target.checked)} className="accent-amber-500" />
+                    Aceptar nuevos miembros
+                  </label>
+                </div>
+              </div>
               <div className="md:col-span-2 flex justify-end gap-2">
                 <button onClick={() => setCreating(false)} className="px-4 py-2 rounded bg-slate-800 text-xs text-white">
                   Cancelar
@@ -343,13 +391,15 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                   <div className="min-w-0">
                     <div className="text-base font-display font-bold text-white truncate">{clan.name}</div>
                     <div className="text-xs text-slate-400">
-                      {clan.memberCount} miembros · {clan.totalMmr} MMR
+                      {clan.memberCount}/{clan.memberLimit || 50} miembros · {clan.totalMmr} MMR
                     </div>
                     <div className="text-xs text-slate-500 truncate mt-0.5">{clan.description}</div>
+                    {clan.requiredRoles?.length ? <div className="flex flex-wrap gap-1 mt-1">{clan.requiredRoles.map((role) => <span key={role} className="px-1.5 py-0.5 rounded bg-sky-500/10 text-[9px] text-sky-300">{role}</span>)}</div> : null}
+                    {clan.openRecruitment === false ? <div className="text-[10px] text-rose-300 mt-1">Reclutamiento cerrado</div> : null}
                   </div>
                 </div>
                 <button
-                  disabled={busy}
+                  disabled={busy || clan.openRecruitment === false || clan.memberCount >= (clan.memberLimit || 50)}
                   onClick={() => handleJoin(clan)}
                   className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-black text-xs font-bold shrink-0"
                 >

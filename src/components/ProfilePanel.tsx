@@ -30,6 +30,9 @@ import {
   fetchAllPlayersForCreator,
   getAuthIdToken,
   grantPlayerResourcesInDb,
+  grantPlayerTagsInDb,
+  createPromoCode,
+  redeemPromoCode,
   isCreatorProfile,
   unbanPlayerInDb,
   type PlayerProfile,
@@ -45,6 +48,8 @@ interface OnlinePlayerItem {
   roomName: string;
   isCreator?: boolean;
 }
+
+const CREATOR_TAG_OPTIONS = ['Creador de contenido', 'Desarrollador', 'Creador', 'Editor', 'Streamer'] as const;
 
 interface ProfilePanelProps {
   profile: PlayerProfile;
@@ -110,6 +115,12 @@ export function ProfilePanel({
   const [banReason, setBanReason] = useState('Uso de trampas o comportamiento tóxico');
   const [announcementText, setAnnouncementText] = useState('');
   const [selectedMapChange, setSelectedMapChange] = useState<MapId>('dust2');
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoRewardCoins, setPromoRewardCoins] = useState('500');
+  const [promoMaxRedemptions, setPromoMaxRedemptions] = useState('100');
+  const [redeemCodeInput, setRedeemCodeInput] = useState('');
+  const [tagTargetUid, setTagTargetUid] = useState('');
+  const [tagToAssign, setTagToAssign] = useState<(typeof CREATOR_TAG_OPTIONS)[number]>('Creador de contenido');
 
   useEffect(() => {
     setUsernameInput(profile.username);
@@ -174,6 +185,16 @@ export function ProfilePanel({
   const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setStatusMsg('Selecciona un archivo de imagen.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setStatusMsg('La imagen debe ocupar 5 MB o menos.');
+      e.target.value = '';
+      return;
+    }
     try {
       const compressed = await compressGalleryFile(file);
       await onUpdateProfileLocalAndRemote({ avatarUrl: compressed });
@@ -256,6 +277,57 @@ export function ProfilePanel({
     loadCreatorData();
   };
 
+  const handleCreatePromoCode = async () => {
+    try {
+      await createPromoCode(promoCodeInput, Number(promoRewardCoins), Number(promoMaxRedemptions));
+      const clean = promoCodeInput.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+      setStatusMsg(`Código ${clean} creado: ${Number(promoRewardCoins)} CuboCoins, máximo ${Number(promoMaxRedemptions)} canjeos.`);
+      setPromoCodeInput('');
+      audioFX.playUiTick(1040);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo crear el código.');
+    }
+  };
+
+  const handleRedeemPromoCode = async () => {
+    if (!isSignedIn) {
+      onRequireLogin();
+      return;
+    }
+    try {
+      const result = await redeemPromoCode(redeemCodeInput);
+      await onUpdateProfileLocalAndRemote({ coins: result.newBalance });
+      setRedeemCodeInput('');
+      setStatusMsg(`Código canjeado: +${result.rewardCoins.toLocaleString()} CuboCoins.`);
+      audioFX.playUiTick(1080);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo canjear el código.');
+    }
+  };
+
+  const handleAssignPlayerTag = async () => {
+    const targetUid = tagTargetUid.trim();
+    if (!targetUid) {
+      setStatusMsg('Introduce el UID del jugador al que quieres asignar la etiqueta.');
+      return;
+    }
+    const target = playersDb.find((player) => player.uid === targetUid);
+    if (!target) {
+      setStatusMsg('No se encontró ese UID entre los perfiles cargados. Actualiza la lista o comprueba el UID.');
+      return;
+    }
+    try {
+      const nextTags = Array.from(new Set([...(target.tags || []), tagToAssign])).slice(0, 8);
+      await grantPlayerTagsInDb(targetUid, nextTags);
+      setPlayersDb((current) => current.map((player) => player.uid === targetUid ? { ...player, tags: nextTags } : player));
+      setTagTargetUid('');
+      setStatusMsg(`Etiqueta “${tagToAssign}” asignada a ${target.username}.`);
+      audioFX.playUiTick(980);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo asignar la etiqueta.');
+    }
+  };
+
   const handleSendAnnouncement = async () => {
     if (!announcementText.trim()) return;
     await callCreatorServerAction({
@@ -290,6 +362,20 @@ export function ProfilePanel({
 
   return (
     <div className="space-y-8">
+      <div className="bg-[#121721] border border-emerald-500/25 rounded-xl p-4 flex flex-col md:flex-row md:items-end gap-3">
+        <div className="flex-1">
+          <div className="text-sm font-display font-bold text-white">Canjear código de recompensa</div>
+          <p className="text-[11px] text-slate-400 mt-1">Cada código se puede usar una sola vez por cuenta y tiene un límite global de canjeos.</p>
+          <input value={redeemCodeInput}
+            onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20))}
+            maxLength={20} placeholder="INTRODUCE TU CÓDIGO"
+            className="mt-3 w-full md:max-w-sm px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/10 text-sm text-white font-mono tracking-widest outline-none focus:border-emerald-400" />
+        </div>
+        <button disabled={!redeemCodeInput.trim()} onClick={handleRedeemPromoCode}
+          className="px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black text-xs font-bold">
+          Canjear recompensa
+        </button>
+      </div>
       {statusMsg && (
         <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between">
           <span>{statusMsg}</span>
@@ -321,6 +407,11 @@ export function ProfilePanel({
                 <Trophy className="w-3.5 h-3.5" />
                 <span>{rank.name} · {profile.mmr} MMR</span>
               </div>
+              {profile.tags?.length ? (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {profile.tags.map((tag) => <span key={tag} className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/25 text-[10px] text-sky-300">{tag}</span>)}
+                </div>
+              ) : null}
               <div className="text-[11px] text-slate-400">
                 {isSignedIn ? (
                   <span className="text-emerald-400 flex items-center gap-1">
@@ -508,6 +599,43 @@ export function ProfilePanel({
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingMod ? 'animate-spin' : ''}`} /> Actualizar
               </button>
+            </div>
+          </div>
+
+          {/* Reward Code and Player Tags */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-4 rounded-lg bg-[#0B0E14]/90 border border-emerald-500/25 space-y-3">
+              <div className="text-xs font-bold text-emerald-300">Crear código de recompensa</div>
+              <input value={promoCodeInput}
+                onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20))}
+                maxLength={20} placeholder="EJEMPLO2026"
+                className="w-full px-3 py-2 rounded bg-[#121721] border border-white/10 text-xs text-white font-mono tracking-widest outline-none" />
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[10px] text-slate-400">Recompensa (Coins)
+                  <input type="number" min={1} max={25000} value={promoRewardCoins} onChange={(e) => setPromoRewardCoins(e.target.value)}
+                    className="mt-1 w-full px-2 py-2 rounded bg-[#121721] border border-white/10 text-xs text-white" />
+                </label>
+                <label className="text-[10px] text-slate-400">Límite de canjeos
+                  <input type="number" min={1} max={10000} value={promoMaxRedemptions} onChange={(e) => setPromoMaxRedemptions(e.target.value)}
+                    className="mt-1 w-full px-2 py-2 rounded bg-[#121721] border border-white/10 text-xs text-white" />
+                </label>
+              </div>
+              <button onClick={handleCreatePromoCode} disabled={!isSignedIn || promoCodeInput.trim().length < 3}
+                className="w-full px-4 py-2 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black text-xs font-bold">Crear código</button>
+              <p className="text-[10px] text-slate-500">Un código no se puede reiniciar ni reutilizar después de haber sido creado.</p>
+            </div>
+            <div className="p-4 rounded-lg bg-[#0B0E14]/90 border border-sky-500/25 space-y-3">
+              <div className="text-xs font-bold text-sky-300">Asignar etiqueta de perfil</div>
+              <input value={tagTargetUid} onChange={(e) => setTagTargetUid(e.target.value.trim())}
+                placeholder="UID exacto del jugador"
+                className="w-full px-3 py-2 rounded bg-[#121721] border border-white/10 text-xs text-white outline-none" />
+              <select value={tagToAssign} onChange={(e) => setTagToAssign(e.target.value as (typeof CREATOR_TAG_OPTIONS)[number])}
+                className="w-full px-3 py-2 rounded bg-[#121721] border border-white/10 text-xs text-white outline-none">
+                {CREATOR_TAG_OPTIONS.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </select>
+              <button onClick={handleAssignPlayerTag} disabled={!isSignedIn || !tagTargetUid.trim()}
+                className="w-full px-4 py-2 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-black text-xs font-bold">Asignar etiqueta</button>
+              <p className="text-[10px] text-slate-500">Estas etiquetas también sirven para cumplir los requisitos de reclutamiento de los clanes.</p>
             </div>
           </div>
 

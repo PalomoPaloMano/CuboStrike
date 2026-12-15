@@ -28,6 +28,7 @@ import {
   onSnapshot,
   writeBatch,
   serverTimestamp,
+  runTransaction,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -113,6 +114,7 @@ export interface PlayerProfile {
   clanTag?: string;
   avatarUrl?: string;
   role?: 'player' | 'creator';
+  tags?: string[];
   banned?: boolean;
   banReason?: string;
   equippedSkins: Record<string, string>;
@@ -168,6 +170,8 @@ export function parseFriendlyAuthError(err: unknown): string {
   return raw || 'No se pudo completar la conexión con Google.';
 }
 
+export type ClanRecruitRole = 'Creador de contenido' | 'Desarrollador' | 'Creador' | 'Editor' | 'Streamer';
+
 export interface ClanDoc {
   id: string;
   name: string;
@@ -178,6 +182,18 @@ export interface ClanDoc {
   leaderId: string;
   memberCount: number;
   totalMmr: number;
+  requiredRoles?: ClanRecruitRole[];
+  memberLimit?: number;
+  openRecruitment?: boolean;
+}
+
+export interface PromoCodeDoc {
+  code: string;
+  rewardCoins: number;
+  maxRedemptions: number;
+  redemptionCount: number;
+  active: boolean;
+  createdBy: string;
 }
 
 export interface ClanMemberDoc {
@@ -263,6 +279,7 @@ export function createDefaultGuestProfile(username = 'Operador'): PlayerProfile 
     equippedSkins: { ...DEFAULT_EQUIPPED },
     ownedSkins: [...DEFAULT_OWNED],
     claimedRewards: [],
+    tags: [],
     dailyMissions: { kills: 0, headshots: 0, wins: 0, plantsOrDefuses: 0, claimed: [] },
   };
 }
@@ -360,6 +377,7 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
 
         return {
           ...existing,
+          tags: Array.isArray(existing.tags) ? existing.tags : [],
           avatarUrl: resolvedAvatar,
           role: resolvedRole,
           banned: Boolean(existing.banned),
@@ -401,6 +419,7 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
         equippedSkins: { ...DEFAULT_EQUIPPED, ...(guestFallback?.equippedSkins || {}) },
         ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 450),
         claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 30),
+        tags: [],
         dailyMissions: {
           kills: Math.max(0, Math.round(guestFallback?.dailyMissions?.kills ?? 0)),
           headshots: Math.max(0, Math.round(guestFallback?.dailyMissions?.headshots ?? 0)),
@@ -516,6 +535,85 @@ export async function unbanPlayerInDb(targetUid: string): Promise<void> {
   }
 }
 
+export async function grantPlayerTagsInDb(targetUid: string, tags: string[]): Promise<void> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador verificado puede asignar etiquetas.');
+  }
+  const allowed = new Set<ClanRecruitRole>([
+    'Creador de contenido', 'Desarrollador', 'Creador', 'Editor', 'Streamer',
+  ]);
+  const cleanTags = Array.from(new Set(tags.filter((tag): tag is ClanRecruitRole => allowed.has(tag as ClanRecruitRole)))).slice(0, 8);
+  try {
+    await updateDoc(doc(db, 'players', targetUid), { tags: cleanTags, updatedAt: serverTimestamp() });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `players/${targetUid}`);
+  }
+}
+
+export async function createPromoCode(code: string, rewardCoins: number, maxRedemptions: number): Promise<void> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador verificado puede crear códigos.');
+  }
+  const cleanCode = code.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+  const reward = Math.max(1, Math.min(25000, Math.round(rewardCoins)));
+  const maxUses = Math.max(1, Math.min(10000, Math.round(maxRedemptions)));
+  if (cleanCode.length < 3) throw new Error('El código debe tener al menos 3 caracteres.');
+  const codeRef = doc(db, 'promoCodes', cleanCode);
+  try {
+    await runTransaction(db, async (tx) => {
+      const current = await tx.get(codeRef);
+      if (current.exists()) throw new Error('Ese código ya existe. Elige otro.');
+      tx.set(codeRef, {
+        code: cleanCode, rewardCoins: reward,
+        maxRedemptions: maxUses, redemptionCount: 0,
+        active: true, createdBy: auth.currentUser!.uid,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('{')) throw err;
+    handleFirestoreError(err, OperationType.CREATE, `promoCodes/${cleanCode}`);
+  }
+}
+
+export async function redeemPromoCode(code: string): Promise<{ rewardCoins: number; newBalance: number }> {
+  if (!auth.currentUser) throw new Error('Inicia sesión con Google para canjear códigos.');
+  const uid = auth.currentUser.uid;
+  const cleanCode = code.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+  if (cleanCode.length < 3) throw new Error('Introduce un código válido.');
+  const codeRef = doc(db, 'promoCodes', cleanCode);
+  const redemptionRef = doc(db, 'promoCodes', cleanCode, 'redemptions', uid);
+  const playerRef = doc(db, 'players', uid);
+  let result = { rewardCoins: 0, newBalance: 0 };
+  try {
+    await runTransaction(db, async (tx) => {
+      const [codeSnap, redemptionSnap, playerSnap] = await Promise.all([
+        tx.get(codeRef), tx.get(redemptionRef), tx.get(playerRef),
+      ]);
+      if (!codeSnap.exists()) throw new Error('Ese código no existe.');
+      if (redemptionSnap.exists()) throw new Error('Ya has canjeado este código.');
+      if (!playerSnap.exists()) throw new Error('No se encontró tu perfil.');
+      const promo = codeSnap.data() as PromoCodeDoc;
+      const used = Math.max(0, Number(promo.redemptionCount) || 0);
+      const maximum = Math.max(0, Number(promo.maxRedemptions) || 0);
+      if (!promo.active) throw new Error('Este código está desactivado.');
+      if (used >= maximum) throw new Error('Este código ya alcanzó su límite de canjeos.');
+      const reward = Math.max(0, Math.min(25000, Number(promo.rewardCoins) || 0));
+      if (reward <= 0) throw new Error('Este código no tiene una recompensa válida.');
+      const balance = Math.max(0, Number(playerSnap.data().coins) || 0);
+      const nextBalance = Math.min(1000000, balance + reward);
+      tx.update(codeRef, { redemptionCount: used + 1, updatedAt: serverTimestamp() });
+      tx.set(redemptionRef, { uid, coins: reward, redeemedAt: serverTimestamp() });
+      tx.update(playerRef, { coins: nextBalance, updatedAt: serverTimestamp() });
+      result = { rewardCoins: reward, newBalance: nextBalance };
+    });
+    return result;
+  } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('{')) throw err;
+    handleFirestoreError(err, OperationType.WRITE, `promoCodes/${cleanCode}`);
+  }
+}
+
 export async function grantPlayerResourcesInDb(
   targetUid: string,
   patch: { coins?: number; mmr?: number; ownedSkins?: string[] }
@@ -626,63 +724,82 @@ export async function fetchMyMatches(): Promise<MatchRecordDoc[]> {
 }
 
 // --- Clans API ---
+const ALLOWED_CLAN_ROLES: ClanRecruitRole[] = [
+  'Creador de contenido', 'Desarrollador', 'Creador', 'Editor', 'Streamer',
+];
+
+function normalizeClan(data: Record<string, unknown>): ClanDoc {
+  return {
+    ...data,
+    requiredRoles: Array.isArray(data.requiredRoles)
+      ? data.requiredRoles.filter((role): role is ClanRecruitRole => ALLOWED_CLAN_ROLES.includes(role as ClanRecruitRole))
+      : [],
+    memberLimit: Math.max(1, Math.min(50, Number(data.memberLimit) || 50)),
+    openRecruitment: data.openRecruitment !== false,
+  } as ClanDoc;
+}
+
 export async function fetchClans(): Promise<ClanDoc[]> {
   if (!auth.currentUser) return [];
   const path = 'clans';
   try {
     const q = query(collection(db, 'clans'), orderBy('totalMmr', 'desc'), limit(20));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as ClanDoc);
+    return snap.docs.map((d) => normalizeClan(d.data()));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
 }
 
+export async function fetchClanById(clanId: string): Promise<ClanDoc | null> {
+  if (!auth.currentUser || !clanId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'clans', clanId));
+    return snap.exists() ? normalizeClan(snap.data()) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `clans/${clanId}`);
+  }
+}
+
 export async function createClan(
   profile: PlayerProfile,
-  input: { name: string; tag: string; description: string; color: string; emblem: string }
+  input: {
+    name: string; tag: string; description: string; color: string; emblem: string;
+    requiredRoles?: ClanRecruitRole[]; memberLimit?: number; openRecruitment?: boolean;
+  }
 ): Promise<ClanDoc> {
   if (!auth.currentUser) throw new Error('Inicia sesión con Google para crear un clan.');
   const uid = auth.currentUser.uid;
   const clanId = `clan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const tag = input.tag.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   const name = input.name.trim().slice(0, 28);
-
-  const batch = writeBatch(db);
+  if (name.length < 3 || tag.length < 2) throw new Error('Revisa el nombre y la etiqueta del clan.');
+  const requiredRoles = Array.from(new Set((input.requiredRoles || []).filter((r) => ALLOWED_CLAN_ROLES.includes(r)))).slice(0, 5);
+  const memberLimit = Math.max(5, Math.min(50, Math.round(input.memberLimit || 25)));
+  const clanRef = doc(db, 'clans', clanId);
+  const playerRef = doc(db, 'players', uid);
+  const memberRef = doc(db, 'clans', clanId, 'members', uid);
   const clanData: ClanDoc = {
-    id: clanId,
-    name,
-    tag,
-    description: input.description.trim().slice(0, 160),
-    color: input.color,
-    emblem: input.emblem,
-    leaderId: uid,
-    memberCount: 1,
-    totalMmr: profile.mmr,
+    id: clanId, name, tag, description: input.description.trim().slice(0, 160) || 'Clan de CuboStrike',
+    color: input.color, emblem: input.emblem, leaderId: uid,
+    memberCount: 1, totalMmr: profile.mmr, requiredRoles, memberLimit,
+    openRecruitment: input.openRecruitment !== false,
   };
-
-  batch.set(doc(db, 'clans', clanId), {
-    ...clanData,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'clans', clanId, 'members', uid), {
-    uid,
-    username: profile.username,
-    role: 'leader',
-    mmr: profile.mmr,
-    joinedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'players', uid), {
-    clanId,
-    clanTag: tag,
-    updatedAt: serverTimestamp(),
-  });
-
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const playerSnap = await tx.get(playerRef);
+      if (!playerSnap.exists()) throw new Error('No se encontró tu perfil. Vuelve a iniciar sesión.');
+      if (playerSnap.data().clanId) throw new Error('Ya perteneces a un clan. Sal de él antes de crear otro.');
+      tx.set(clanRef, { ...clanData, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      tx.set(memberRef, {
+        uid, username: profile.username.slice(0, 24), role: 'leader',
+        mmr: profile.mmr, joinedAt: serverTimestamp(),
+      });
+      tx.update(playerRef, { clanId, clanTag: tag, updatedAt: serverTimestamp() });
+    });
     return clanData;
   } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('{')) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clans/${clanId}`);
   }
 }
@@ -690,29 +807,40 @@ export async function createClan(
 export async function joinClan(profile: PlayerProfile, clan: ClanDoc): Promise<void> {
   if (!auth.currentUser) throw new Error('Inicia sesión con Google para unirte a un clan.');
   const uid = auth.currentUser.uid;
-  const batch = writeBatch(db);
-
-  batch.set(doc(db, 'clans', clan.id, 'members', uid), {
-    uid,
-    username: profile.username,
-    role: 'member',
-    mmr: profile.mmr,
-    joinedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'clans', clan.id), {
-    memberCount: clan.memberCount + 1,
-    totalMmr: clan.totalMmr + profile.mmr,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'players', uid), {
-    clanId: clan.id,
-    clanTag: clan.tag,
-    updatedAt: serverTimestamp(),
-  });
-
+  const clanRef = doc(db, 'clans', clan.id);
+  const playerRef = doc(db, 'players', uid);
+  const memberRef = doc(db, 'clans', clan.id, 'members', uid);
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const [clanSnap, playerSnap, memberSnap] = await Promise.all([
+        tx.get(clanRef), tx.get(playerRef), tx.get(memberRef),
+      ]);
+      if (!clanSnap.exists() || !playerSnap.exists()) throw new Error('El clan o tu perfil ya no existe.');
+      if (memberSnap.exists()) throw new Error('Ya eres miembro de este clan.');
+      const latest = clanSnap.data() as ClanDoc;
+      const playerData = playerSnap.data();
+      if (playerData.clanId) throw new Error('Ya perteneces a otro clan. Sal de él antes de unirte.');
+      if (latest.openRecruitment === false) throw new Error('Este clan no está aceptando nuevos miembros.');
+      const memberLimit = Math.max(1, Math.min(50, Number(latest.memberLimit) || 50));
+      if ((Number(latest.memberCount) || 0) >= memberLimit) throw new Error('Este clan ha alcanzado su límite de miembros.');
+      const requiredRoles = Array.isArray(latest.requiredRoles) ? latest.requiredRoles : [];
+      const tags = Array.isArray(playerData.tags) ? playerData.tags : (profile.tags || []);
+      if (requiredRoles.length && !requiredRoles.some((role) => tags.includes(role))) {
+        throw new Error(`Este clan busca: ${requiredRoles.join(', ')}. Tu perfil todavía no tiene una de esas etiquetas.`);
+      }
+      tx.set(memberRef, {
+        uid, username: profile.username.slice(0, 24), role: 'member',
+        mmr: profile.mmr, joinedAt: serverTimestamp(),
+      });
+      tx.update(clanRef, {
+        memberCount: (Number(latest.memberCount) || 0) + 1,
+        totalMmr: (Number(latest.totalMmr) || 0) + profile.mmr,
+        updatedAt: serverTimestamp(),
+      });
+      tx.update(playerRef, { clanId: clan.id, clanTag: latest.tag, updatedAt: serverTimestamp() });
+    });
   } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('{')) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clans/${clan.id}`);
   }
 }
@@ -720,27 +848,45 @@ export async function joinClan(profile: PlayerProfile, clan: ClanDoc): Promise<v
 export async function leaveClan(profile: PlayerProfile, clan: ClanDoc): Promise<void> {
   if (!auth.currentUser) return;
   const uid = auth.currentUser.uid;
-  const batch = writeBatch(db);
-
-  batch.delete(doc(db, 'clans', clan.id, 'members', uid));
-  if (clan.memberCount <= 1 && clan.leaderId === uid) {
-    batch.delete(doc(db, 'clans', clan.id));
-  } else if (clan.memberCount > 1) {
-    batch.update(doc(db, 'clans', clan.id), {
-      memberCount: clan.memberCount - 1,
-      totalMmr: Math.max(0, clan.totalMmr - profile.mmr),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  batch.update(doc(db, 'players', uid), {
-    clanId: '',
-    clanTag: '',
-    updatedAt: serverTimestamp(),
-  });
-
+  const clanRef = doc(db, 'clans', clan.id);
+  const playerRef = doc(db, 'players', uid);
+  const memberRef = doc(db, 'clans', clan.id, 'members', uid);
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const [clanSnap, memberSnap, playerSnap] = await Promise.all([
+        tx.get(clanRef), tx.get(memberRef), tx.get(playerRef),
+      ]);
+      if (!playerSnap.exists()) throw new Error('No se encontró tu perfil.');
+      if (!clanSnap.exists() || !memberSnap.exists()) {
+        tx.update(playerRef, { clanId: '', clanTag: '', updatedAt: serverTimestamp() });
+        return;
+      }
+      const latest = clanSnap.data() as ClanDoc;
+      const leavingMmr = Number(memberSnap.data().mmr) || profile.mmr;
+      let successorId: string | null = null;
+      if (latest.leaderId === uid && latest.memberCount > 1) {
+        const membersQuery = query(collection(db, 'clans', clan.id, 'members'), orderBy('mmr', 'desc'), limit(50));
+        const membersSnap = await tx.get(membersQuery);
+        const successor = membersSnap.docs.find((entry) => entry.id !== uid);
+        if (!successor) throw new Error('No se pudo transferir el liderazgo. Inténtalo otra vez.');
+        successorId = successor.id;
+      }
+      if (successorId) tx.update(doc(db, 'clans', clan.id, 'members', successorId), { role: 'leader' });
+      tx.delete(memberRef);
+      if (latest.memberCount <= 1 && latest.leaderId === uid) {
+        tx.delete(clanRef);
+      } else {
+        tx.update(clanRef, {
+          ...(successorId ? { leaderId: successorId } : {}),
+          memberCount: Math.max(1, latest.memberCount - 1),
+          totalMmr: Math.max(0, latest.totalMmr - leavingMmr),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(playerRef, { clanId: '', clanTag: '', updatedAt: serverTimestamp() });
+    });
   } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('{')) throw err;
     handleFirestoreError(err, OperationType.WRITE, `clans/${clan.id}`);
   }
 }
@@ -757,33 +903,25 @@ export async function fetchClanMembers(clanId: string): Promise<ClanMemberDoc[]>
   }
 }
 
-export function subscribeClanMessages(
-  clanId: string,
-  cb: (msgs: ClanMessageDoc[]) => void
-): Unsubscribe {
+export function subscribeClanMessages(clanId: string, cb: (msgs: ClanMessageDoc[]) => void): Unsubscribe {
   const path = `clans/${clanId}/messages`;
   const q = query(collection(db, 'clans', clanId, 'messages'), orderBy('createdAt', 'asc'), limit(40));
-  return onSnapshot(
-    q,
-    (snap) => {
-      cb(snap.docs.map((d) => d.data() as ClanMessageDoc));
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, path);
-    }
-  );
+  return onSnapshot(q, (snap) => {
+    cb(snap.docs.map((d) => d.data() as ClanMessageDoc));
+  }, (err) => {
+    handleFirestoreError(err, OperationType.LIST, path);
+  });
 }
 
 export async function sendClanMessage(clanId: string, profile: PlayerProfile, text: string): Promise<void> {
   if (!auth.currentUser || !text.trim()) return;
+  const cleanText = text.trim().slice(0, 300);
   const msgId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const path = `clans/${clanId}/messages/${msgId}`;
   try {
     await setDoc(doc(db, 'clans', clanId, 'messages', msgId), {
-      id: msgId,
-      authorId: auth.currentUser.uid,
-      authorName: profile.username,
-      text: text.trim().slice(0, 300),
+      id: msgId, authorId: auth.currentUser.uid,
+      authorName: profile.username.slice(0, 24), text: cleanText,
       createdAt: serverTimestamp(),
     });
   } catch (err) {
