@@ -1,3 +1,4 @@
+
 plugins {
     id 'com.android.application'
 }
@@ -5,6 +6,10 @@ plugins {
 android {
     namespace "com.cubostrike.game"
     compileSdk 34
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId "com.cubostrike.game"
