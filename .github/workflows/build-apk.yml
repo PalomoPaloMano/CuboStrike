@@ -22,12 +22,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Configure Android SDK
         run: |
-          yes | sdkmanager --licenses
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android packages
+        run: |
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Gradle 8.6
@@ -36,26 +37,16 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-8.6/bin" >> "$GITHUB_PATH"
 
+      - name: Check Gradle
+        run: gradle --version
+
       - name: Build Debug APK
         working-directory: android
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CuboStrike-Debug-APK
+          name: CuboStrike-APK
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Build Release APK
-        working-directory: android
-        run: gradle assembleRelease --stacktrace
-        continue-on-error: true
-
-      - name: Upload Release APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: CuboStrike-Release-APK
-          path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: ignore
