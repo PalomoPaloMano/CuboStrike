@@ -31,13 +31,16 @@ const WEAPON_TABS: WeaponId[] = [
   'scout',
   'nova',
   'xm1014',
+  'mag7',
   'mp5',
   'mp7',
   'ump45',
   'bizon',
   'mac10',
   'p90',
+  'vector',
   'deagle',
+  'r8',
   'usp',
   'glock',
   'dualies',
@@ -47,6 +50,7 @@ const WEAPON_TABS: WeaponId[] = [
   'butterfly',
   'm9bayonet',
   'talon',
+  'stiletto',
 ];
 
 export function ArmoryPanel({ profile, onEquipSkin }: ArmoryPanelProps) {

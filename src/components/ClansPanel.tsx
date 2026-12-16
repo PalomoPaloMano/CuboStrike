@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Shield, Users, Send, LogOut, Plus } from 'lucide-react';
+import { Shield, Users, Send, LogOut, Plus, Gift, CheckCircle2, Eye } from 'lucide-react';
+import { CLAN_LEVELS, getClanLevelInfo, getRankForMmr } from '../shared/gameData';
 import {
+  claimClanLevelRewardInDb,
   createClan,
   fetchClanMembers,
   fetchClans,
+  fetchPlayerProfileByUid,
   joinClan,
   leaveClan,
   sendClanMessage,
@@ -13,18 +16,30 @@ import {
   type ClanMessageDoc,
   type PlayerProfile,
 } from '../client/firebaseService';
+import type { InspectablePlayer } from './PlayerInspectModal';
+import { TagBadge } from './PlayerAvatar';
+import { audioFX } from '../client/audio';
 
 interface ClansPanelProps {
   profile: PlayerProfile;
   isSignedIn: boolean;
   onClanChanged: (clanId?: string, clanTag?: string) => void;
+  onProfileUpdated: (updated: PlayerProfile) => void;
+  onInspectPlayer: (player: InspectablePlayer) => void;
   onRequireLogin: () => void;
 }
 
 const CLAN_COLORS = ['#F59E0B', '#38BDF8', '#EF4444', '#10B981', '#A855F7'];
 const CLAN_EMBLEMS = ['Escudo', 'Lobo', 'Dragón', 'Corona', 'Rayo'];
 
-export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin }: ClansPanelProps) {
+export function ClansPanel({
+  profile,
+  isSignedIn,
+  onClanChanged,
+  onProfileUpdated,
+  onInspectPlayer,
+  onRequireLogin,
+}: ClansPanelProps) {
   const [clans, setClans] = useState<ClanDoc[]>([]);
   const [myClan, setMyClan] = useState<ClanDoc | null>(null);
   const [members, setMembers] = useState<ClanMemberDoc[]>([]);
@@ -33,6 +48,7 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
 
   const [newName, setNewName] = useState('');
   const [newTag, setNewTag] = useState('');
@@ -57,8 +73,8 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
         setMyClan(null);
         setMembers([]);
       }
-    } catch {
-      // Handled gracefully
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'No se pudieron cargar los clanes.');
     }
   };
 
@@ -134,10 +150,19 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
 
   const handleLeave = async () => {
     if (!myClan) return;
+    const leavingClan = myClan;
     setBusy(true);
+    setErrMsg(null);
+    // Clear active clan first so subscribeClanMessages unsubscribes before membership deletion
+    setMyClan(null);
+    setMembers([]);
+    setMessages([]);
     try {
-      await leaveClan(profile, myClan);
+      await leaveClan(profile, leavingClan);
       onClanChanged('', '');
+      await loadClans();
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'No se pudo salir del clan.');
       await loadClans();
     } finally {
       setBusy(false);
@@ -148,18 +173,55 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
     if (!myClan || !chatInput.trim()) return;
     const msg = chatInput;
     setChatInput('');
-    await sendClanMessage(myClan.id, profile, msg);
+    try {
+      await sendClanMessage(myClan.id, profile, msg);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'No se pudo enviar el mensaje al clan.');
+    }
   };
+
+  const handleClaimClanReward = async (level: number, coinBonus: number) => {
+    setBusy(true);
+    setErrMsg(null);
+    setOkMsg(null);
+    try {
+      const updated = await claimClanLevelRewardInDb(profile, level, coinBonus);
+      onProfileUpdated(updated);
+      setOkMsg(`¡Recompensa de Clan Nivel ${level} reclamada! +${coinBonus.toLocaleString()} CuboCoins añadidos.`);
+      audioFX.playUiTick(1180);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'No se pudo reclamar la recompensa de clan.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectMember = async (m: ClanMemberDoc) => {
+    const full = await fetchPlayerProfileByUid(m.uid);
+    onInspectPlayer(
+      full || {
+        uid: m.uid,
+        username: m.username,
+        mmr: m.mmr,
+        clanTag: myClan?.tag,
+      }
+    );
+  };
+
+  const clanLvlInfo = myClan ? getClanLevelInfo(myClan.xp || 0) : null;
 
   return (
     <div className="space-y-6">
       {errMsg && (
         <div className="p-3 rounded-lg bg-red-950/70 border border-red-500/40 text-red-200 text-xs">{errMsg}</div>
       )}
+      {okMsg && (
+        <div className="p-3 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-xs">{okMsg}</div>
+      )}
 
-      {myClan ? (
+      {myClan && clanLvlInfo ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* My Clan Info + Roster */}
+          {/* My Clan Info + Level Rewards + Roster */}
           <div className="lg:col-span-7 bg-[#121721] border border-white/10 rounded-xl p-6 space-y-5">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/10">
               <div className="flex items-center gap-4">
@@ -170,7 +232,13 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                   [{myClan.tag}]
                 </div>
                 <div>
-                  <h2 className="text-2xl font-display font-bold text-white">{myClan.name}</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TagBadge tag={myClan.tag} compact />
+                    <h2 className="text-2xl font-display font-bold text-white">{myClan.name}</h2>
+                    <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold">
+                      Nivel {clanLvlInfo.current.level} · {clanLvlInfo.current.title}
+                    </span>
+                  </div>
                   <p className="text-xs text-slate-400">
                     Emblema {myClan.emblem} · {myClan.memberCount} Miembros · {myClan.totalMmr} MMR Total
                   </p>
@@ -186,23 +254,93 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
               </button>
             </div>
 
+            {/* Clan Level Progress & Claimable Rewards */}
+            <div className="p-4 rounded-xl bg-[#0B0E14] border border-amber-500/25 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-white flex items-center gap-1.5">
+                  <Gift className="w-4 h-4 text-amber-400" /> Progreso y Recompensas del Clan
+                </span>
+                <span className="font-mono-num text-amber-300 font-bold">
+                  {clanLvlInfo.xp.toLocaleString()} {clanLvlInfo.next ? `/ ${clanLvlInfo.next.requiredXp.toLocaleString()} XP` : 'XP (Máximo)'}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all"
+                  style={{ width: `${clanLvlInfo.progressPct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Juega partidas con tu clan para subir el nivel grupal y desbloquear CuboCoins gratis para cada miembro.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                {CLAN_LEVELS.map((lvl) => {
+                  const unlocked = clanLvlInfo.xp >= lvl.requiredXp;
+                  const claimed = profile.claimedRewards.includes(`clan_lvl_${lvl.level}`);
+                  return (
+                    <div
+                      key={lvl.level}
+                      className={`p-3 rounded-lg border flex flex-col justify-between gap-2 ${
+                        unlocked ? 'bg-[#121721] border-amber-500/40' : 'bg-[#121721]/40 border-white/5 opacity-65'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-white">Nivel {lvl.level} · {lvl.title}</span>
+                          <span className="font-mono-num text-amber-400 font-bold">+{lvl.coinBonusPerMember} Coins</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{lvl.perkDesc}</div>
+                      </div>
+                      {claimed ? (
+                        <div className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Reclamado
+                        </div>
+                      ) : (
+                        <button
+                          disabled={!unlocked || busy}
+                          onClick={() => handleClaimClanReward(lvl.level, lvl.coinBonusPerMember)}
+                          className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-black text-[11px] font-bold"
+                        >
+                          {unlocked ? `Reclamar +${lvl.coinBonusPerMember} Coins` : `Requiere ${lvl.requiredXp.toLocaleString()} XP`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <div>
               <h3 className="text-sm font-display font-bold text-white mb-3 flex items-center gap-2">
                 <Users className="w-4 h-4 text-amber-400" /> Miembros del Clan
               </h3>
               <div className="space-y-2">
-                {members.map((m) => (
-                  <div
-                    key={m.uid}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-white">{m.username}</span>
-                      <span className="text-slate-400">· {m.role === 'leader' ? 'Líder' : 'Miembro'}</span>
+                {members.map((m) => {
+                  const r = getRankForMmr(m.mmr || 0);
+                  return (
+                    <div
+                      key={m.uid}
+                      className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/5 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-white truncate">{m.username}</span>
+                        <span className="text-slate-400">· {m.role === 'leader' ? 'Líder' : 'Miembro'}</span>
+                        <span className="font-semibold" style={{ color: r.color }}>{r.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-mono-num text-amber-400 font-bold">{m.mmr} MMR</span>
+                        <button
+                          onClick={() => handleInspectMember(m)}
+                          className="p-1 rounded bg-white/5 hover:bg-white/15 text-slate-300"
+                          title="Ver perfil y rango"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <span className="font-mono-num text-amber-400 font-bold">{m.mmr} MMR</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -358,7 +496,10 @@ export function ClansPanel({ profile, isSignedIn, onClanChanged, onRequireLogin 
                     {clan.tag}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-base font-display font-bold text-white truncate">{clan.name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <TagBadge tag={clan.tag} compact />
+                      <div className="text-base font-display font-bold text-white truncate">{clan.name}</div>
+                    </div>
                     <div className="text-xs text-slate-400">
                       {clan.memberCount} miembros · {clan.totalMmr} MMR
                     </div>

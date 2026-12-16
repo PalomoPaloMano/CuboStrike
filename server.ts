@@ -10,6 +10,7 @@ import {
   WEAPONS,
   GUN_GAME_ORDER,
   STARTING_MATCH_MONEY,
+  getCharacterById,
   type GameMode,
   type MapId,
   type ServerRoomSummary,
@@ -33,7 +34,32 @@ interface VerifiedAuthUser {
   isCreator: boolean;
 }
 
+const BANS_FILE_PATH = '/tmp/cubostrike_bans.json';
 const bannedUsers = new Map<string, { name: string; reason: string }>();
+
+function loadPersistentBans() {
+  try {
+    if (fs.existsSync(BANS_FILE_PATH)) {
+      const raw = fs.readFileSync(BANS_FILE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, { name: string; reason: string }>;
+      for (const [uid, info] of Object.entries(parsed)) {
+        if (uid && info?.reason) bannedUsers.set(uid, info);
+      }
+    }
+  } catch {}
+}
+
+function savePersistentBans() {
+  try {
+    const obj: Record<string, { name: string; reason: string }> = {};
+    for (const [uid, info] of bannedUsers.entries()) {
+      obj[uid] = info;
+    }
+    fs.writeFileSync(BANS_FILE_PATH, JSON.stringify(obj, null, 2), 'utf8');
+  } catch {}
+}
+
+loadPersistentBans();
 
 async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedAuthUser | null> {
   if (!idToken || !firebaseApiKey) return null;
@@ -78,6 +104,8 @@ const PORT = Number(process.env.PORT) || 3000;
 interface PlayerState {
   id: string;
   uid?: string;
+  numericUid?: number;
+  characterId: string;
   name: string;
   clanTag?: string;
   mmr: number;
@@ -203,8 +231,14 @@ function createRoom(opts: {
     roundCT: 0,
     roundT: 0,
     roundNumber: 1,
-    phase: 'live',
-    phaseEndsAt: Date.now() + (opts.mode === 'tdm' || opts.mode === 'gungame' ? 300_000 : 115_000),
+    phase: opts.mode === 'competitive' || opts.mode === 'defusal' ? 'freeze' : 'live',
+    phaseEndsAt:
+      Date.now() +
+      (opts.mode === 'training'
+        ? 999_000
+        : opts.mode === 'tdm' || opts.mode === 'gungame'
+        ? 300_000
+        : 20_000),
     bomb: { status: 'none', x: 0, y: 0, z: 0, site: 'A', plantedAt: 0, explodeAt: 0 },
     grenades: [],
     smokes: [],
@@ -330,6 +364,16 @@ createRoom({
   fillBots: true,
 });
 
+createRoom({
+  id: 'global-training-arena',
+  name: '[Entrenamiento] Campo de Tiro y Práctica Libre',
+  region: 'Global',
+  mapId: 'dust2',
+  mode: 'training',
+  maxPlayers: 10,
+  fillBots: true,
+});
+
 function getSpawnPoint(mapId: MapId, team: Team, idx: number) {
   const map = MAPS[mapId];
   const list = team === 'CT' ? map.spawnsCT : map.spawnsT;
@@ -338,7 +382,7 @@ function getSpawnPoint(mapId: MapId, team: Team, idx: number) {
 
 function defaultWeaponsForTeam(team: Team, mode: GameMode): WeaponId[] {
   if (mode === 'gungame') return [GUN_GAME_ORDER[0], 'knife'];
-  if (mode === 'tdm') {
+  if (mode === 'tdm' || mode === 'training') {
     return [team === 'CT' ? 'm4a1' : 'ak47', team === 'CT' ? 'usp' : 'glock', 'knife', 'he', 'smoke', 'flash'];
   }
   return [team === 'CT' ? 'usp' : 'glock', 'knife'];
@@ -346,7 +390,7 @@ function defaultWeaponsForTeam(team: Team, mode: GameMode): WeaponId[] {
 
 function defaultActiveWeapon(team: Team, mode: GameMode): WeaponId {
   if (mode === 'gungame') return GUN_GAME_ORDER[0];
-  if (mode === 'tdm') return team === 'CT' ? 'm4a1' : 'ak47';
+  if (mode === 'tdm' || mode === 'training') return team === 'CT' ? 'm4a1' : 'ak47';
   return team === 'CT' ? 'usp' : 'glock';
 }
 
@@ -378,31 +422,33 @@ function rebalanceBots(room: Room) {
   if (!room.fillBots) return;
 
   const ensureTeamBots = (team: Team, humanCount: number) => {
+    const teamTarget = room.mode === 'training' && humanCount === 0 ? 5 : targetPerTeam;
     let current = [...room.players.values()].filter((p) => p.team === team).length;
     let botIdx = 0;
-    while (current < targetPerTeam && botIdx < 5) {
+    while (current < teamTarget && botIdx < 5) {
       const botId = `bot_${team}_${botIdx}`;
       if (!room.players.has(botId)) {
         const sp = getSpawnPoint(room.mapId, team, botIdx + humanCount);
-        const isCasual = room.mode === 'tdm' || room.mode === 'gungame';
+        const isCasual = room.mode === 'tdm' || room.mode === 'gungame' || room.mode === 'training';
         const startWeapons: WeaponId[] =
           room.mode === 'gungame'
             ? [GUN_GAME_ORDER[0], 'knife']
-            : room.mode === 'tdm'
+            : room.mode === 'tdm' || room.mode === 'training'
             ? [team === 'CT' ? 'm4a1' : 'ak47', team === 'CT' ? 'usp' : 'glock', 'knife']
             : room.roundNumber <= 1
             ? [team === 'CT' ? 'usp' : 'glock', 'knife']
             : [team === 'CT' ? 'mp5' : 'mac10', team === 'CT' ? 'usp' : 'glock', 'knife'];
         room.players.set(botId, {
           id: botId,
+          characterId: 'recruit',
           name: (team === 'CT' ? BOT_NAMES_CT : BOT_NAMES_T)[botIdx % 5],
-          mmr: 950 + botIdx * 90,
+          mmr: 100 + botIdx * 90,
           team,
           isBot: true,
           alive: true,
           hp: 100,
-          armor: isCasual ? 50 : 0,
-          helmet: isCasual,
+          armor: isCasual ? 15 : 0,
+          helmet: false,
           money: isCasual ? 16000 : STARTING_MATCH_MONEY,
           x: sp.x,
           y: sp.y,
@@ -527,13 +573,14 @@ function getWallHitDistance(mapId: MapId, ox: number, oy: number, oz: number, dx
   return best;
 }
 
-function resolveCollisionCircle(mapId: MapId, x: number, z: number, radius = 0.55): { x: number; z: number } {
+function resolveCollisionCircle(mapId: MapId, x: number, z: number, radius = 0.55, py = 0): { x: number; z: number } {
   const map = MAPS[mapId];
   let nx = Math.max(map.bounds.minX + radius, Math.min(map.bounds.maxX - radius, x));
   let nz = Math.max(map.bounds.minZ + radius, Math.min(map.bounds.maxZ - radius, z));
 
   for (const b of map.blocks) {
-    if (b.y - b.h / 2 > 1.5 || b.y + b.h / 2 < 0.45) continue;
+    const top = b.y + b.h / 2;
+    if (top - py <= 0.72 || py + 1.75 <= b.y - b.h / 2) continue;
     const minX = b.x - b.w / 2;
     const maxX = b.x + b.w / 2;
     const minZ = b.z - b.d / 2;
@@ -553,7 +600,7 @@ function resolveCollisionCircle(mapId: MapId, x: number, z: number, radius = 0.5
   return { x: nx, z: nz };
 }
 
-function getFloorHeightAt(mapId: MapId, x: number, z: number): number {
+function getFloorHeightAt(mapId: MapId, x: number, z: number, curY = 0): number {
   const map = MAPS[mapId];
   let floorY = 0;
   for (const b of map.blocks) {
@@ -563,7 +610,7 @@ function getFloorHeightAt(mapId: MapId, x: number, z: number): number {
     const maxZ = b.z + b.d / 2;
     if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
       const topY = b.y + b.h / 2;
-      if (topY > floorY && topY <= 4) {
+      if (topY > floorY && topY <= curY + 0.85 && topY <= 12) {
         floorY = topY;
       }
     }
@@ -589,18 +636,19 @@ function sendTo(room: Room, clientId: string, payload: unknown) {
 }
 
 function startNewRound(room: Room) {
-  const isCasualOrDeathmatch = room.mode === 'tdm' || room.mode === 'gungame';
+  const isCasualOrDeathmatch = room.mode === 'tdm' || room.mode === 'gungame' || room.mode === 'training';
   room.roundNumber += 1;
   room.bomb = { status: 'none', x: 0, y: 0, z: 0, site: 'A', plantedAt: 0, explodeAt: 0, defusingBy: undefined, defuseStartedAt: undefined };
   room.grenades = [];
   room.smokes = [];
   room.phase = isCasualOrDeathmatch ? 'live' : 'freeze';
-  room.phaseEndsAt = Date.now() + (isCasualOrDeathmatch ? 300_000 : 4_000);
+  room.phaseEndsAt = Date.now() + (room.mode === 'training' ? 999_000 : isCasualOrDeathmatch ? 300_000 : 20_000);
 
   let idxCT = 0;
   let idxT = 0;
   for (const p of room.players.values()) {
     const wasDead = !p.alive;
+    const ch = getCharacterById(p.characterId);
     const sp = getSpawnPoint(room.mapId, p.team, p.team === 'CT' ? idxCT++ : idxT++);
     p.x = sp.x;
     p.y = sp.y;
@@ -608,7 +656,7 @@ function startNewRound(room: Room) {
     p.yaw = sp.yaw;
     p.pitch = 0;
     p.crouch = false;
-    p.hp = 100;
+    p.hp = 100 + (p.isBot ? 0 : ch.hpBonus);
     p.alive = true;
     p.respawnAt = 0;
     p.botFlashedUntil = 0;
@@ -616,15 +664,18 @@ function startNewRound(room: Room) {
     p.botReactionUntil = 0;
 
     if (wasDead || p.ownedWeapons.length === 0) {
-      p.armor = isCasualOrDeathmatch ? 50 : 0;
-      p.helmet = isCasualOrDeathmatch;
+      const baseArmor = isCasualOrDeathmatch ? (p.isBot ? 15 : 50) : 0;
+      p.armor = p.isBot ? baseArmor : Math.max(baseArmor, ch.armorBonus);
+      p.helmet = !p.isBot && isCasualOrDeathmatch;
       p.ownedWeapons = defaultWeaponsForTeam(p.team, room.mode);
       p.activeWeapon = defaultActiveWeapon(p.team, room.mode);
+    } else if (!p.isBot && ch.armorBonus > 0 && p.armor < ch.armorBonus) {
+      p.armor = ch.armorBonus;
     }
 
     if (p.isBot) {
       p.botTargetIdx = Math.floor(Math.random() * MAPS[room.mapId].waypoints.length);
-      // Fair bot economy matching player economy
+      // Fair bot economy matching player economy, lighter armor so shots register clearly
       if (!isCasualOrDeathmatch && room.mode !== 'gungame' && room.roundNumber >= 2) {
         if (p.money >= 3400 && !p.ownedWeapons.some((w) => WEAPONS[w]?.slot === 1)) {
           const rifle: WeaponId = p.team === 'CT' ? 'famas' : 'galil';
@@ -637,10 +688,8 @@ function startNewRound(room: Room) {
           p.ownedWeapons = [smg, ...p.ownedWeapons];
           p.activeWeapon = smg;
         }
-        if (p.armor < 50 && p.money >= 650 && Math.random() > 0.45) {
-          p.money -= 650;
-          p.armor = 100;
-        }
+        p.armor = 0;
+        p.helmet = false;
       }
     }
     syncInventory(room, p);
@@ -733,7 +782,7 @@ function endRound(room: Room, winnerTeam: Team, reason: string) {
     roundT: room.roundT,
   });
 
-  const roundsToWin = room.mode === 'competitive' ? 7 : 5;
+  const roundsToWin = 5;
   if (room.roundCT >= roundsToWin || room.roundT >= roundsToWin) {
     finishMatch(room, room.roundCT >= roundsToWin ? 'CT' : 'T');
     return;
@@ -747,6 +796,9 @@ function applyDamage(room: Room, attacker: PlayerState, victim: PlayerState, raw
   if (room.phase === 'round_end' || room.phase === 'match_end' || !victim.alive || victim.team === attacker.team) return;
 
   let dmg = rawDamage;
+  if (room.mode === 'training' && attacker.isBot && !victim.isBot) {
+    dmg *= 0.3;
+  }
   if (headshot && victim.helmet) dmg *= 0.8;
   else if (!headshot && victim.armor > 0) dmg *= 0.72;
 
@@ -785,9 +837,23 @@ function applyDamage(room: Room, attacker: PlayerState, victim: PlayerState, raw
     const wDef = WEAPONS[weaponId];
     attacker.money = Math.min(16000, attacker.money + wDef.killReward);
 
-    if (room.mode === 'tdm' || room.mode === 'gungame') {
-      victim.respawnAt = Date.now() + 2500;
-      if (room.mode === 'tdm') {
+    if (!attacker.isBot) {
+      const attackerChar = getCharacterById(attacker.characterId);
+      if (attackerChar.killHeal > 0) {
+        attacker.hp = Math.min(100 + attackerChar.hpBonus, attacker.hp + attackerChar.killHeal);
+      }
+    }
+
+    if (room.mode === 'tdm' || room.mode === 'gungame' || room.mode === 'training') {
+      victim.respawnAt = Date.now() + (room.mode === 'training' ? 1200 : 2500);
+      if (room.mode === 'training') {
+        if (!attacker.isBot) {
+          attacker.money = 16000;
+          attacker.hp = Math.min(100 + getCharacterById(attacker.characterId).hpBonus, attacker.hp + 35);
+          if (attacker.team === 'CT') room.roundCT += 1;
+          else room.roundT += 1;
+        }
+      } else if (room.mode === 'tdm') {
         if (attacker.team === 'CT') room.roundCT += 1;
         else room.roundT += 1;
         if (room.roundCT >= 25 || room.roundT >= 25) {
@@ -814,11 +880,13 @@ function applyDamage(room: Room, attacker: PlayerState, victim: PlayerState, raw
     broadcast(room, {
       type: 'killfeed',
       attackerId: attacker.id,
-      attackerName: attacker.clanTag ? `[${attacker.clanTag}] ${attacker.name}` : attacker.name,
+      attackerName: attacker.name,
+      attackerTag: attacker.clanTag || undefined,
       attackerTeam: attacker.team,
       attackerIsCreator: Boolean(attacker.isCreator),
       victimId: victim.id,
-      victimName: victim.clanTag ? `[${victim.clanTag}] ${victim.name}` : victim.name,
+      victimName: victim.name,
+      victimTag: victim.clanTag || undefined,
       victimTeam: victim.team,
       victimIsCreator: Boolean(victim.isCreator),
       weaponId,
@@ -842,7 +910,8 @@ function handleSingleRayShot(
   shooter: PlayerState,
   origin: { x: number; y: number; z: number },
   dir: { x: number; y: number; z: number },
-  weaponId: WeaponId
+  weaponId: WeaponId,
+  clientHit?: { targetId: string; headshot: boolean }
 ) {
   const w = WEAPONS[weaponId];
   const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
@@ -859,8 +928,9 @@ function handleSingleRayShot(
   for (const target of room.players.values()) {
     if (target.id === shooter.id || !target.alive || target.team === shooter.team) continue;
 
-    const headMinY = target.crouch ? target.y + 1.0 : target.y + 1.38;
-    const headMaxY = target.crouch ? target.y + 1.42 : target.y + 1.84;
+    const headMinY = target.crouch ? target.y + 0.95 : target.y + 1.32;
+    const headMaxY = target.crouch ? target.y + 1.48 : target.y + 1.9;
+    const bodyMinY = target.y - 0.1;
     const bodyMaxY = headMinY;
 
     const tHead = rayIntersectsAABB(
@@ -870,12 +940,12 @@ function handleSingleRayShot(
       dx,
       dy,
       dz,
-      target.x - 0.34,
+      target.x - 0.38,
       headMinY,
-      target.z - 0.34,
-      target.x + 0.34,
+      target.z - 0.38,
+      target.x + 0.38,
       headMaxY,
-      target.z + 0.34,
+      target.z + 0.38,
       bestDist
     );
 
@@ -893,12 +963,12 @@ function handleSingleRayShot(
       dx,
       dy,
       dz,
-      target.x - 0.44,
-      target.y,
-      target.z - 0.44,
-      target.x + 0.44,
+      target.x - 0.52,
+      bodyMinY,
+      target.z - 0.52,
+      target.x + 0.52,
       bodyMaxY,
-      target.z + 0.44,
+      target.z + 0.52,
       bestDist
     );
 
@@ -906,6 +976,35 @@ function handleSingleRayShot(
       bestDist = tBody;
       bestPlayer = target;
       bestHeadshot = false;
+    }
+  }
+
+  // Lag-compensated client-hit verification (prevents missed shots on moving bots/peers due to visual lerp)
+  if (!bestPlayer && !shooter.isBot && clientHit && clientHit.targetId) {
+    const target = room.players.get(clientHit.targetId);
+    if (target && target.id !== shooter.id && target.alive && target.team !== shooter.team) {
+      const targetCenterY = target.y + (clientHit.headshot ? (target.crouch ? 1.15 : 1.56) : target.crouch ? 0.65 : 1.0);
+      const tx = target.x - origin.x;
+      const ty = targetCenterY - origin.y;
+      const tz = target.z - origin.z;
+      const targetDist = Math.hypot(tx, ty, tz) || 0.001;
+      if (targetDist <= w.range + 2.5) {
+        const wallTowardTarget = getWallHitDistance(
+          room.mapId,
+          origin.x,
+          origin.y,
+          origin.z,
+          tx / targetDist,
+          ty / targetDist,
+          tz / targetDist,
+          targetDist
+        );
+        if (wallTowardTarget >= targetDist - 0.9) {
+          bestPlayer = target;
+          bestDist = targetDist;
+          bestHeadshot = Boolean(clientHit.headshot);
+        }
+      }
     }
   }
 
@@ -937,7 +1036,8 @@ function handleShoot(
   shooter: PlayerState,
   origin: { x: number; y: number; z: number },
   dir: { x: number; y: number; z: number },
-  weaponId: WeaponId
+  weaponId: WeaponId,
+  clientHit?: { targetId: string; headshot: boolean }
 ) {
   if (!shooter.alive || room.phase === 'freeze' || room.phase === 'round_end' || room.phase === 'match_end') return;
   const w = WEAPONS[weaponId];
@@ -955,7 +1055,7 @@ function handleShoot(
 
   const pellets = w.pellets ?? 1;
   if (pellets === 1) {
-    handleSingleRayShot(room, shooter, origin, dir, weaponId);
+    handleSingleRayShot(room, shooter, origin, dir, weaponId, clientHit);
   } else {
     for (let i = 0; i < pellets; i++) {
       handleSingleRayShot(
@@ -967,7 +1067,8 @@ function handleShoot(
           y: dir.y + (Math.random() - 0.5) * w.spread,
           z: dir.z + (Math.random() - 0.5) * w.spread,
         },
-        weaponId
+        weaponId,
+        i === 0 ? clientHit : undefined
       );
     }
   }
@@ -985,7 +1086,9 @@ function tickRoom(room: Room, now: number) {
     room.phaseEndsAt = now + 115_000;
     broadcast(room, { type: 'phase_change', phase: 'live', phaseEndsAt: room.phaseEndsAt });
   } else if (room.phase === 'live' && now >= room.phaseEndsAt) {
-    if (room.mode === 'tdm' || room.mode === 'gungame') {
+    if (room.mode === 'training') {
+      room.phaseEndsAt = now + 999_000;
+    } else if (room.mode === 'tdm' || room.mode === 'gungame') {
       finishMatch(room, room.roundCT >= room.roundT ? 'CT' : 'T');
     } else if (room.bomb.status !== 'planted') {
       endRound(room, 'CT', 'Tiempo agotado');
@@ -1022,9 +1125,10 @@ function tickRoom(room: Room, now: number) {
     }
   }
 
-  if (room.mode === 'tdm' || room.mode === 'gungame') {
+  if (room.mode === 'tdm' || room.mode === 'gungame' || room.mode === 'training') {
     for (const p of room.players.values()) {
       if (!p.alive && p.respawnAt > 0 && now >= p.respawnAt) {
+        const ch = getCharacterById(p.characterId);
         const sp = getSpawnPoint(room.mapId, p.team, Math.floor(Math.random() * 5));
         p.x = sp.x;
         p.y = sp.y;
@@ -1032,11 +1136,15 @@ function tickRoom(room: Room, now: number) {
         p.yaw = sp.yaw;
         p.pitch = 0;
         p.crouch = false;
-        p.hp = 100;
-        p.armor = 50;
-        p.helmet = room.mode === 'tdm';
+        p.hp = 100 + (p.isBot ? 0 : ch.hpBonus);
+        p.armor = room.mode === 'training' && p.isBot ? 0 : p.isBot ? 15 : Math.max(50, ch.armorBonus);
+        p.helmet = !p.isBot && (room.mode === 'tdm' || room.mode === 'training');
         p.alive = true;
         p.respawnAt = 0;
+        if (!p.isBot && room.mode === 'training') {
+          p.money = 16000;
+          syncInventory(room, p);
+        }
       }
     }
   }
@@ -1133,7 +1241,7 @@ function tickRoom(room: Room, now: number) {
       if (visibleEnemy) {
         if (!bot.botHasTarget) {
           bot.botHasTarget = true;
-          bot.botReactionUntil = now + 440 + Math.random() * 340;
+          bot.botReactionUntil = now + 750 + Math.random() * 600;
         }
 
         const dx = visibleEnemy.x - bot.x;
@@ -1144,21 +1252,22 @@ function tickRoom(room: Room, now: number) {
 
         if (!bot.botStrafeUntil || now > bot.botStrafeUntil) {
           bot.botStrafeDir = Math.random() > 0.5 ? 1 : -1;
-          bot.botStrafeUntil = now + 800 + Math.random() * 900;
+          bot.botStrafeUntil = now + 900 + Math.random() * 900;
         }
-        const strafeSpeed = 2.6 * dt * (bot.botStrafeDir ?? 1);
+        const strafeSpeed = 2.2 * dt * (bot.botStrafeDir ?? 1);
         const nx = bot.x + Math.cos(bot.yaw) * strafeSpeed;
         const nz = bot.z - Math.sin(bot.yaw) * strafeSpeed;
-        const col = resolveCollisionCircle(room.mapId, nx, nz);
+        const col = resolveCollisionCircle(room.mapId, nx, nz, 0.55, bot.y);
         bot.x = col.x;
         bot.z = col.z;
-        bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z);
+        bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z, bot.y);
 
         const wId = bot.activeWeapon;
-        const fireCooldown = Math.max(0.42, WEAPONS[wId].fireRate * 3.9) * 1000;
+        const baseCooldown = Math.max(0.65, WEAPONS[wId].fireRate * 5.2) * 1000;
+        const fireCooldown = room.mode === 'training' ? baseCooldown * 2.1 : baseCooldown;
         if (now >= (bot.botReactionUntil || 0) && (!bot.botLastShot || now - bot.botLastShot > fireCooldown)) {
-          bot.botLastShot = now + Math.random() * 140;
-          const spread = 0.135;
+          bot.botLastShot = now + Math.random() * 180;
+          const spread = room.mode === 'training' ? 0.42 : 0.22;
           const len = Math.hypot(dx, dy, dz) || 1;
           handleShoot(
             room,
@@ -1189,13 +1298,13 @@ function tickRoom(room: Room, now: number) {
           bot.pitch = 0;
           const nx = bot.x + (dx / dist) * speed;
           const nz = bot.z + (dz / dist) * speed;
-          const col = resolveCollisionCircle(room.mapId, nx, nz);
+          const col = resolveCollisionCircle(room.mapId, nx, nz, 0.55, bot.y);
           if (Math.hypot(col.x - bot.x, col.z - bot.z) < speed * 0.25) {
             bot.botTargetIdx = Math.floor(Math.random() * map.waypoints.length);
           }
           bot.x = col.x;
           bot.z = col.z;
-          bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z);
+          bot.y = getFloorHeightAt(room.mapId, bot.x, bot.z, bot.y);
         }
       }
     }
@@ -1215,6 +1324,8 @@ function tickRoom(room: Room, now: number) {
       smokes: room.smokes,
       players: [...room.players.values()].map((p) => ({
         id: p.id,
+        numericUid: p.numericUid,
+        characterId: p.characterId,
         name: p.name,
         clanTag: p.clanTag,
         mmr: p.mmr,
@@ -1277,9 +1388,118 @@ async function startServer() {
     res.json({ servers: list });
   });
 
+  app.get('/api/servers/:id', (req, res) => {
+    const rawId = String(req.params.id || '').trim().toLowerCase();
+    if (!rawId) {
+      res.status(400).json({ error: 'ID de sala requerido' });
+      return;
+    }
+    const found =
+      rooms.get(rawId) ||
+      [...rooms.values()].find(
+        (r) =>
+          r.id.toLowerCase() === rawId ||
+          r.id.toLowerCase().endsWith(rawId) ||
+          r.name.toLowerCase().includes(rawId)
+      );
+    if (!found) {
+      res.status(404).json({ error: 'No se encontró ninguna sala con ese ID o nombre.' });
+      return;
+    }
+    res.json({
+      server: {
+        id: found.id,
+        name: found.name,
+        region: found.region,
+        mapId: found.mapId,
+        mode: found.mode,
+        playerCount: [...found.players.values()].filter((p) => !p.isBot).length,
+        maxPlayers: found.maxPlayers,
+        fillBots: found.fillBots,
+        hasPassword: Boolean(found.password),
+        roundCT: found.roundCT,
+        roundT: found.roundT,
+      },
+    });
+  });
+
+  app.post('/api/servers/join', (req, res) => {
+    const rawQuery = String(req.body?.query || req.body?.roomIdOrName || '').trim().toLowerCase();
+    const rawPass = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    if (!rawQuery) {
+      res.status(400).json({ error: 'Ingresa el ID o nombre de la sala.' });
+      return;
+    }
+    const found =
+      rooms.get(rawQuery) ||
+      [...rooms.values()].find(
+        (r) =>
+          r.id.toLowerCase() === rawQuery ||
+          r.id.toLowerCase().endsWith(rawQuery) ||
+          r.name.toLowerCase().includes(rawQuery)
+      );
+    if (!found) {
+      res.status(404).json({ error: 'Sala no encontrada. Verifica el ID o nombre exacto.' });
+      return;
+    }
+    const humanCount = [...found.players.values()].filter((p) => !p.isBot).length;
+    if (humanCount >= found.maxPlayers) {
+      res.status(400).json({ error: 'La sala está llena.' });
+      return;
+    }
+    if (found.password && rawPass !== found.password) {
+      res.status(401).json({
+        error: rawPass ? 'Contraseña incorrecta.' : 'Esta sala requiere contraseña.',
+        requiresPassword: true,
+      });
+      return;
+    }
+    res.json({
+      server: {
+        id: found.id,
+        name: found.name,
+        region: found.region,
+        mapId: found.mapId,
+        mode: found.mode,
+        playerCount: humanCount,
+        maxPlayers: found.maxPlayers,
+        fillBots: found.fillBots,
+        hasPassword: Boolean(found.password),
+        roundCT: found.roundCT,
+        roundT: found.roundT,
+      },
+      password: found.password ? rawPass : '',
+    });
+  });
+
+  app.get('/api/online-players', (_req, res) => {
+    const players: Array<{
+      uid: string;
+      numericUid?: number;
+      name: string;
+      roomId: string;
+      roomName: string;
+      hasPassword: boolean;
+    }> = [];
+    for (const room of rooms.values()) {
+      for (const p of room.players.values()) {
+        if (p.isBot) continue;
+        players.push({
+          uid: p.uid || p.id,
+          numericUid: p.numericUid,
+          name: p.name,
+          roomId: room.id,
+          roomName: room.name,
+          hasPassword: Boolean(room.password),
+        });
+      }
+    }
+    res.json({ players });
+  });
+
   app.post('/api/quickplay', (req, res) => {
     const reqMode = req.body?.mode;
-    const validMode: GameMode = ['defusal', 'tdm', 'gungame', 'competitive'].includes(reqMode)
+    const validMode: GameMode = ['defusal', 'tdm', 'gungame', 'competitive', 'training'].includes(reqMode)
       ? reqMode
       : 'competitive';
 
@@ -1297,6 +1517,8 @@ async function startServer() {
         ? 'Desactivar Bomba'
         : validMode === 'tdm'
         ? 'Duelo por Equipos'
+        : validMode === 'training'
+        ? 'Entrenamiento Libre'
         : 'Carrera de Armamento';
 
     let chosen: Room | undefined;
@@ -1361,8 +1583,11 @@ async function startServer() {
       mapId === 'random' || !mapId || !MAPS[mapId as MapId]
         ? pickRandomMap()
         : (mapId as MapId);
-    const id = `room_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const validMode: GameMode = ['defusal', 'tdm', 'gungame', 'competitive'].includes(mode) ? mode : 'defusal';
+    let id = `sala-${Math.floor(1000 + Math.random() * 9000)}`;
+    while (rooms.has(id)) {
+      id = `sala-${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+    const validMode: GameMode = ['defusal', 'tdm', 'gungame', 'competitive', 'training'].includes(mode) ? mode : 'defusal';
     const room = createRoom({
       id,
       name: name.slice(0, 38),
@@ -1403,6 +1628,7 @@ async function startServer() {
     if (action === 'list_online') {
       const online: Array<{
         id: string;
+        numericUid?: number;
         name: string;
         team: Team;
         roomId: string;
@@ -1414,6 +1640,7 @@ async function startServer() {
           if (p.isBot) continue;
           online.push({
             id: p.uid || p.id,
+            numericUid: p.numericUid,
             name: p.name,
             team: p.team,
             roomId: room.id,
@@ -1423,6 +1650,16 @@ async function startServer() {
         }
       }
       res.json({ online });
+      return;
+    }
+
+    if (action === 'list_bans') {
+      const bans = [...bannedUsers.entries()].map(([uid, info]) => ({
+        uid,
+        username: info.name,
+        reason: info.reason,
+      }));
+      res.json({ bans });
       return;
     }
 
@@ -1436,6 +1673,7 @@ async function startServer() {
         name: typeof targetName === 'string' ? targetName.slice(0, 24) : 'Operador',
         reason: cleanReason,
       });
+      savePersistentBans();
 
       for (const room of rooms.values()) {
         for (const [pid, p] of [...room.players.entries()]) {
@@ -1463,6 +1701,7 @@ async function startServer() {
 
     if (action === 'unban' && typeof targetId === 'string' && targetId.trim()) {
       bannedUsers.delete(targetId.trim());
+      savePersistentBans();
       res.json({ ok: true });
       return;
     }
@@ -1514,6 +1753,8 @@ async function startServer() {
             ? 'Desactivar Bomba'
             : room.mode === 'tdm'
             ? 'Duelo por Equipos'
+            : room.mode === 'training'
+            ? 'Entrenamiento Libre'
             : 'Carrera de Armamento';
         room.name = `[${room.region}] ${modeLabel} · ${MAPS[targetMap].name}`;
         room.roundCT = 0;
@@ -1639,19 +1880,27 @@ async function startServer() {
             msg.team === 'CT' || msg.team === 'T' ? (msg.team as Team) : ctCount <= tCount ? 'CT' : 'T';
           const sp = getSpawnPoint(room.mapId, requestedTeam, ctCount + tCount);
 
+          const ch = getCharacterById(typeof msg.characterId === 'string' ? msg.characterId : 'recruit');
+          const parsedMmr = Number(msg.mmr);
+          const resolvedMmr = Number.isFinite(parsedMmr) ? Math.max(0, Math.min(10000, Math.round(parsedMmr))) : 0;
+          const parsedNumericUid = Number(msg.numericUid);
+          const baseArmor = room.mode === 'tdm' || room.mode === 'training' ? 50 : 0;
+
           const player: PlayerState = {
             id: clientId,
             uid: effectiveUid,
+            numericUid: verified?.isCreator ? 1 : Number.isFinite(parsedNumericUid) ? parsedNumericUid : undefined,
+            characterId: ch.id,
             name: String(msg.name || 'Operador').slice(0, 20),
-            clanTag: typeof msg.clanTag === 'string' && msg.clanTag ? msg.clanTag.slice(0, 5) : undefined,
-            mmr: Number(msg.mmr) || 1000,
+            clanTag: typeof msg.clanTag === 'string' && msg.clanTag ? msg.clanTag.slice(0, 8) : undefined,
+            mmr: resolvedMmr,
             team: requestedTeam,
             isBot: false,
             isCreator: Boolean(verified?.isCreator),
             alive: true,
-            hp: 100,
-            armor: room.mode === 'tdm' ? 50 : 0,
-            helmet: room.mode === 'tdm',
+            hp: 100 + ch.hpBonus,
+            armor: Math.max(baseArmor, ch.armorBonus),
+            helmet: room.mode === 'tdm' || room.mode === 'training',
             money: room.mode === 'defusal' || room.mode === 'competitive' ? STARTING_MATCH_MONEY : 16000,
             x: sp.x,
             y: sp.y,
@@ -1676,6 +1925,17 @@ async function startServer() {
           room.clients.set(clientId, ws);
           room.players.set(clientId, player);
           rebalanceBots(room);
+
+          // If first human joins a fresh round in competitive/defusal, reset into full 20s buy freeze phase
+          if (
+            humanCount === 0 &&
+            room.roundCT === 0 &&
+            room.roundT === 0 &&
+            (room.mode === 'competitive' || room.mode === 'defusal')
+          ) {
+            room.phase = 'freeze';
+            room.phaseEndsAt = Date.now() + 20_000;
+          }
 
           ws.send(
             JSON.stringify({
@@ -1734,6 +1994,13 @@ async function startServer() {
           const origin = msg.origin as { x: number; y: number; z: number };
           const dir = msg.dir as { x: number; y: number; z: number };
           const weaponId = msg.weaponId as WeaponId;
+          const clientHit =
+            msg.clientHit && typeof (msg.clientHit as { targetId?: unknown }).targetId === 'string'
+              ? {
+                  targetId: String((msg.clientHit as { targetId: string }).targetId),
+                  headshot: Boolean((msg.clientHit as { headshot?: unknown }).headshot),
+                }
+              : undefined;
           if (
             origin &&
             dir &&
@@ -1743,7 +2010,7 @@ async function startServer() {
             WEAPONS[weaponId].slot !== 4 &&
             player.ownedWeapons.includes(weaponId)
           ) {
-            handleShoot(currentRoom, player, origin, dir, weaponId);
+            handleShoot(currentRoom, player, origin, dir, weaponId, clientHit);
           }
           break;
         }
@@ -1767,9 +2034,10 @@ async function startServer() {
             currentRoom.mode === 'tdm' ||
             currentRoom.mode === 'gungame' ||
             currentRoom.phase === 'freeze';
+          const ch = getCharacterById(player.characterId);
           player.alive = spawnAlive;
-          player.hp = 100;
-          player.armor = currentRoom.mode === 'tdm' ? 50 : 0;
+          player.hp = 100 + ch.hpBonus;
+          player.armor = Math.max(currentRoom.mode === 'tdm' ? 50 : 0, ch.armorBonus);
           player.helmet = currentRoom.mode === 'tdm';
           if (currentRoom.mode === 'gungame') {
             const ggWeapon = GUN_GAME_ORDER[player.gunGameLevel] || GUN_GAME_ORDER[0];
@@ -1826,27 +2094,29 @@ async function startServer() {
         }
         case 'buy': {
           if (currentRoom.mode === 'gungame') return;
+          const isTraining = currentRoom.mode === 'training';
           const item = String(msg.item || '');
           if (item === 'kevlar') {
-            if (player.money >= 650 && player.armor < 100) {
-              player.money -= 650;
+            if ((isTraining || player.money >= 650) && player.armor < 100) {
+              if (!isTraining) player.money -= 650;
               player.armor = 100;
             }
           } else if (item === 'helmet') {
-            if (player.money >= 1000 && (!player.helmet || player.armor < 100)) {
-              player.money -= 1000;
+            if ((isTraining || player.money >= 1000) && (!player.helmet || player.armor < 100)) {
+              if (!isTraining) player.money -= 1000;
               player.armor = 100;
               player.helmet = true;
             }
           } else if (item !== 'gloves' && WEAPONS[item as WeaponId]) {
             const w = WEAPONS[item as WeaponId];
-            if (player.money >= w.price && !player.ownedWeapons.includes(w.id)) {
-              player.money -= w.price;
+            if ((isTraining || player.money >= w.price) && !player.ownedWeapons.includes(w.id)) {
+              if (!isTraining) player.money -= w.price;
               player.ownedWeapons = player.ownedWeapons.filter((wid) => WEAPONS[wid].slot !== w.slot);
               player.ownedWeapons.push(w.id);
               player.activeWeapon = w.id;
             }
           }
+          if (isTraining) player.money = 16000;
           syncInventory(currentRoom, player);
           break;
         }
@@ -1913,7 +2183,8 @@ async function startServer() {
             sendTo(currentRoom, cid, {
               type: 'chat:msg',
               senderId: player.id,
-              senderName: player.clanTag ? `[${player.clanTag}] ${player.name}` : player.name,
+              senderName: player.name,
+              senderTag: player.clanTag || undefined,
               senderIsCreator: Boolean(player.isCreator),
               team: player.team,
               scope,

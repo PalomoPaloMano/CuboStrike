@@ -13,17 +13,20 @@ import {
 import {
   fetchLeaderboard,
   fetchMyMatches,
+  formatNumericUid,
   type MatchRecordDoc,
   type PlayerProfile,
 } from '../client/firebaseService';
 import { audioFX } from '../client/audio';
-import { CreatorBadge, PlayerAvatar } from './PlayerAvatar';
+import { CreatorBadge, PlayerAvatar, TagBadge } from './PlayerAvatar';
+import type { InspectablePlayer } from './PlayerInspectModal';
 
 interface RankedPanelProps {
   profile: PlayerProfile;
   isSignedIn: boolean;
   onClaimRankReward: (rank: RankTier) => void;
   onClaimMissionReward: (mission: DailyMissionDef) => void;
+  onInspectPlayer?: (player: InspectablePlayer) => void;
 }
 
 export function RankedPanel({
@@ -31,6 +34,7 @@ export function RankedPanel({
   isSignedIn,
   onClaimRankReward,
   onClaimMissionReward,
+  onInspectPlayer,
 }: RankedPanelProps) {
   const [leaderboard, setLeaderboard] = useState<PlayerProfile[]>([]);
   const [matches, setMatches] = useState<MatchRecordDoc[]>([]);
@@ -169,7 +173,7 @@ export function RankedPanel({
             <h3 className="text-xl font-display font-bold text-white flex items-center gap-2">
               <Gift className="w-5 h-5 text-amber-400" /> Camino de Rangos y Recompensas
             </h3>
-            <p className="text-xs text-slate-400">Sube de MMR en partidas Competitivas 5v5 para desbloquear skins exclusivas y CuboCoins.</p>
+            <p className="text-xs text-slate-400">Comienza en Bronce I y escala hasta Élite Global en partidas Competitivas 5v5 (primero a 5 rondas).</p>
           </div>
         </div>
 
@@ -240,9 +244,11 @@ export function RankedPanel({
               {leaderboard.map((p, i) => {
                 const r = getRankForMmr(p.mmr);
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={p.uid}
-                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs ${
+                    onClick={() => onInspectPlayer?.(p)}
+                    className={`w-full text-left flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors hover:border-amber-400/50 ${
                       p.uid === profile.uid ? 'bg-amber-500/15 border border-amber-500/50' : 'bg-[#0B0E14] border border-white/5'
                     }`}
                   >
@@ -254,18 +260,19 @@ export function RankedPanel({
                         isCreator={p.role === 'creator'}
                         size="xs"
                       />
+                      {p.clanTag && <TagBadge tag={p.clanTag} compact />}
                       <span className="font-semibold text-white truncate">
-                        {p.clanTag ? `[${p.clanTag}] ` : ''}
                         {p.username}
                       </span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">#{formatNumericUid(p)}</span>
                       {p.role === 'creator' && <CreatorBadge compact />}
-                      <span className="shrink-0" style={{ color: r.color }}>{r.name}</span>
+                      <span className="shrink-0 font-semibold" style={{ color: r.color }}>{r.name}</span>
                     </div>
                     <div className="flex items-center gap-4 font-mono-num">
                       <span className="text-slate-400">{p.wins}V</span>
                       <span className="text-amber-400 font-bold">{p.mmr} MMR</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
               {leaderboard.length === 0 && <p className="text-sm text-slate-400">Aún no hay jugadores registrados.</p>}

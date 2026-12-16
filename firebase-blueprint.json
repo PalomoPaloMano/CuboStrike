@@ -2,10 +2,11 @@
   "entities": {
     "PlayerProfile": {
       "title": "PlayerProfile",
-      "description": "Public competitive profile, rank, stats, expanded skins inventory, avatar, creator badge, moderation state, and clan membership for a CuboStrike player (strictly non-PII).",
+      "description": "Public competitive profile, sequential numeric UID, selected character, rank, stats, skins inventory, avatar, creator badge, moderation state, and clan membership for a CuboStrike player (strictly non-PII).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericUid": { "type": "number" },
         "username": { "type": "string", "minLength": 2, "maxLength": 24 },
         "mmr": { "type": "number" },
         "xp": { "type": "number" },
@@ -18,9 +19,12 @@
         "plants": { "type": "number" },
         "defuses": { "type": "number" },
         "clanId": { "type": "string", "maxLength": 64 },
-        "clanTag": { "type": "string", "maxLength": 6 },
+        "clanTag": { "type": "string", "maxLength": 8 },
         "avatarUrl": { "type": "string", "maxLength": 48000 },
+        "selectedCharacter": { "type": "string", "maxLength": 40 },
         "role": { "type": "string", "enum": ["player", "creator"] },
+        "isVip": { "type": "boolean" },
+        "vipLastClaimDay": { "type": "string", "maxLength": 16 },
         "banned": { "type": "boolean" },
         "banReason": { "type": "string", "maxLength": 200 },
         "equippedSkins": { "type": "object" },
@@ -32,6 +36,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "username", "mmr", "xp", "coins", "wins", "losses", "kills", "deaths", "headshots", "plants", "defuses", "equippedSkins", "ownedSkins", "claimedRewards", "dailyMissions", "createdAt", "updatedAt"]
+    },
+    "FriendRecord": {
+      "title": "FriendRecord",
+      "description": "Friend entry stored in a player's friends subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericUid": { "type": "number" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "mmr": { "type": "number" },
+        "avatarUrl": { "type": "string", "maxLength": 48000 },
+        "clanTag": { "type": "string", "maxLength": 8 },
+        "role": { "type": "string", "enum": ["player", "creator"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "mmr", "addedAt"]
+    },
+    "CounterDoc": {
+      "title": "CounterDoc",
+      "description": "Atomic sequential counter for assigning numeric player UIDs.",
+      "type": "object",
+      "properties": {
+        "nextUid": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nextUid", "updatedAt"]
     },
     "BanRecord": {
       "title": "BanRecord",
@@ -48,7 +78,7 @@
     },
     "Clan": {
       "title": "Clan",
-      "description": "Competitive player clan with tag, emblem, and aggregate MMR.",
+      "description": "Competitive player clan with tag, emblem, XP level, role requirement, and aggregate MMR.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -60,6 +90,8 @@
         "leaderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "memberCount": { "type": "number" },
         "totalMmr": { "type": "number" },
+        "xp": { "type": "number" },
+        "requiredRole": { "type": "string", "maxLength": 32 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -125,9 +157,17 @@
     }
   },
   "firestore": {
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/CounterDoc" },
+      "description": "Sequential numeric UID counter."
+    },
     "/players/{playerId}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },
-      "description": "Competitive player profiles, stats, avatars, creator badge, owned skins, and equipped loadouts."
+      "description": "Competitive player profiles, numeric UIDs, selected character, stats, avatars, creator badge, owned skins, and equipped loadouts."
+    },
+    "/players/{playerId}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendRecord" },
+      "description": "Private friends list owned by each player."
     },
     "/bans/{targetId}": {
       "schema": { "$ref": "#/entities/BanRecord" },
@@ -135,7 +175,7 @@
     },
     "/clans/{clanId}": {
       "schema": { "$ref": "#/entities/Clan" },
-      "description": "Clans directory and metadata."
+      "description": "Clans directory, XP progression, and metadata."
     },
     "/clans/{clanId}/members/{memberId}": {
       "schema": { "$ref": "#/entities/ClanMember" },

@@ -33,6 +33,8 @@ import {
   MAPS,
   SKINS,
   WEAPONS,
+  getCharacterById,
+  getPlayerLevel,
   getRankForMmr,
   type AchievementDef,
   type MapId,
@@ -41,8 +43,11 @@ import {
   auth,
   banPlayerInDb,
   fetchAllPlayersForCreator,
+  fetchBannedRecordsForCreator,
+  formatNumericUid,
   getAuthIdToken,
   grantPlayerResourcesInDb,
+  grantPlayerVipInDb,
   isCreatorProfile,
   unbanPlayerInDb,
   assignCustomTagInDb,
@@ -51,15 +56,18 @@ import {
   deletePromoCodeInDb,
   redeemPromoCodeInDb,
   claimAchievementRewardInDb,
+  type BanRecordDoc,
   type PlayerProfile,
   type PromoCodeDoc,
 } from '../client/firebaseService';
-import { CreatorBadge, PlayerAvatar } from './PlayerAvatar';
+import { CreatorBadge, PlayerAvatar, TagBadge } from './PlayerAvatar';
+import type { InspectablePlayer } from './PlayerInspectModal';
 import { audioFX } from '../client/audio';
 import { generateOfflineHtmlGame } from '../client/offlineHtmlGenerator';
 
 interface OnlinePlayerItem {
   id: string;
+  numericUid?: number;
   name: string;
   team: string;
   roomId: string;
@@ -71,6 +79,7 @@ interface ProfilePanelProps {
   profile: PlayerProfile;
   isSignedIn: boolean;
   onUpdateProfileLocalAndRemote: (patch: Partial<PlayerProfile>) => Promise<void>;
+  onInspectPlayer?: (player: InspectablePlayer) => void;
   onRequireLogin: () => void;
 }
 
@@ -113,10 +122,14 @@ export function ProfilePanel({
   profile,
   isSignedIn,
   onUpdateProfileLocalAndRemote,
+  onInspectPlayer,
   onRequireLogin,
 }: ProfilePanelProps) {
   const isCreator = isCreatorProfile(profile);
   const rank = getRankForMmr(profile.mmr);
+  const lvlInfo = getPlayerLevel(profile.xp);
+  const activeChar = getCharacterById(profile.selectedCharacter);
+  const myNumericUid = formatNumericUid(profile);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [usernameInput, setUsernameInput] = useState(profile.username);
@@ -134,6 +147,7 @@ export function ProfilePanel({
 
   // Creator panel state
   const [playersDb, setPlayersDb] = useState<PlayerProfile[]>([]);
+  const [bannedRecords, setBannedRecords] = useState<BanRecordDoc[]>([]);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerItem[]>([]);
   const [promoCodesList, setPromoCodesList] = useState<PromoCodeDoc[]>([]);
   const [loadingMod, setLoadingMod] = useState(false);
@@ -148,16 +162,23 @@ export function ProfilePanel({
   const [newPromoMaxUses, setNewPromoMaxUses] = useState(50);
   const [creatingPromo, setCreatingPromo] = useState(false);
 
-  // Tag modal
+  // Tag & Elo modals / Creator controls
   const [tagModalTarget, setTagModalTarget] = useState<{ uid: string; name: string } | null>(null);
   const [tagInput, setTagInput] = useState('');
+  const [selfEloInput, setSelfEloInput] = useState(String(profile.mmr || 0));
+  const [eloModalTarget, setEloModalTarget] = useState<{ uid: string; name: string; mmr: number } | null>(null);
+  const [eloTargetInput, setEloTargetInput] = useState('0');
 
   useEffect(() => {
     setUsernameInput(profile.username);
   }, [profile.username]);
 
+  useEffect(() => {
+    setSelfEloInput(String(profile.mmr || 0));
+  }, [profile.mmr]);
+
   const handleCopyUid = () => {
-    navigator.clipboard.writeText(profile.uid).catch(() => {});
+    navigator.clipboard.writeText(myNumericUid).catch(() => {});
     setCopiedUid(true);
     audioFX.playUiTick(1100);
     setTimeout(() => setCopiedUid(false), 2400);
@@ -168,8 +189,8 @@ export function ProfilePanel({
     setLoadingMod(true);
     try {
       const token = await getAuthIdToken();
-      const [dbList, srvRes, codes] = await Promise.all([
-        fetchAllPlayersForCreator(),
+      const [dbList, srvRes, codes, bansDb] = await Promise.all([
+        fetchAllPlayersForCreator().catch(() => []),
         token
           ? fetch('/api/creator/action', {
               method: 'POST',
@@ -182,9 +203,11 @@ export function ProfilePanel({
               .then((r) => r.json())
               .catch(() => ({ online: [] }))
           : Promise.resolve({ online: [] }),
-        fetchPromoCodes(),
+        fetchPromoCodes().catch(() => []),
+        fetchBannedRecordsForCreator().catch(() => []),
       ]);
       setPlayersDb(dbList);
+      setBannedRecords(bansDb);
       if (Array.isArray(srvRes.online)) {
         setOnlinePlayers(srvRes.online);
       }
@@ -319,15 +342,22 @@ export function ProfilePanel({
   const handleApplyTag = async (presetTag?: string) => {
     if (!tagModalTarget) return;
     const rawTag = presetTag ?? tagInput;
-    const cleanTag = rawTag.trim().toUpperCase().slice(0, 6);
+    const cleanTag = rawTag.trim().toUpperCase().slice(0, 8);
     try {
       await assignCustomTagInDb(tagModalTarget.uid, cleanTag);
+      if (tagModalTarget.uid === profile.uid) {
+        await onUpdateProfileLocalAndRemote({ clanTag: cleanTag });
+      }
       await callCreatorServerAction({
         action: 'assign_tag',
         targetId: tagModalTarget.uid,
         tag: cleanTag,
       });
-      setStatusMsg(`Etiqueta [${cleanTag}] asignada a ${tagModalTarget.name}.`);
+      setStatusMsg(
+        cleanTag
+          ? `Etiqueta [${cleanTag}] asignada a ${tagModalTarget.name}.`
+          : `Etiqueta eliminada de ${tagModalTarget.name}.`
+      );
       setTagModalTarget(null);
       setTagInput('');
       loadCreatorData();
@@ -337,9 +367,33 @@ export function ProfilePanel({
     }
   };
 
+  const handleSetSelfMmr = async (rawNextMmr: number) => {
+    const nextMmr = Math.max(0, Math.min(10000, Math.round(Number.isFinite(rawNextMmr) ? rawNextMmr : 0)));
+    await onUpdateProfileLocalAndRemote({ mmr: nextMmr });
+    const nextRank = getRankForMmr(nextMmr);
+    setStatusMsg(`Tu Elo competitivo ahora es ${nextMmr} MMR (${nextRank.name}).`);
+    audioFX.playUiTick(1100);
+  };
+
+  const handleSetPlayerMmr = async (targetUid: string, targetName: string, rawNextMmr: number) => {
+    const nextMmr = Math.max(0, Math.min(10000, Math.round(Number.isFinite(rawNextMmr) ? rawNextMmr : 0)));
+    try {
+      await grantPlayerResourcesInDb(targetUid, { mmr: nextMmr });
+      if (targetUid === profile.uid) {
+        await onUpdateProfileLocalAndRemote({ mmr: nextMmr });
+      }
+      const nextRank = getRankForMmr(nextMmr);
+      setStatusMsg(`Elo de ${targetName} actualizado a ${nextMmr} MMR (${nextRank.name}).`);
+      audioFX.playUiTick(1080);
+      loadCreatorData();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo actualizar el Elo del jugador.');
+    }
+  };
+
   const handleDownloadOfflineHtml = () => {
     try {
-      const html = generateOfflineHtmlGame();
+      const html = generateOfflineHtmlGame(profile);
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -349,10 +403,10 @@ export function ProfilePanel({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setStatusMsg('¡Juego offline "CuboStrike_Offline.html" descargado con éxito!');
+      setStatusMsg('¡Juego completo "CuboStrike_Offline.html" descargado con éxito!');
       audioFX.playUiTick(1200);
-    } catch (err) {
-      setStatusMsg('Error al generar archivo offline.');
+    } catch {
+      setStatusMsg('Error al generar archivo HTML completo.');
     }
   };
 
@@ -401,9 +455,38 @@ export function ProfilePanel({
 
   const handleGrantSelfAllSkins = async () => {
     const allIds = SKINS.map((s) => s.id);
-    await onUpdateProfileLocalAndRemote({ ownedSkins: allIds, coins: Math.max(profile.coins, 99999) });
-    setStatusMsg('Todas las skins, cuchillos y guantes desbloqueados en tu cuenta Creator.');
+    await onUpdateProfileLocalAndRemote({
+      ownedSkins: allIds,
+      coins: Math.max(profile.coins, 99999),
+      isVip: true,
+    });
+    setStatusMsg('Todas las skins (incluida Corona Imperial VIP), cuchillos y guantes desbloqueados.');
     audioFX.playUiTick(1120);
+  };
+
+  const handleToggleSelfVip = async () => {
+    const enable = !profile.isVip;
+    const nextOwned = await grantPlayerVipInDb(profile.uid, enable, profile.ownedSkins);
+    await onUpdateProfileLocalAndRemote({ isVip: enable, ownedSkins: nextOwned });
+    setStatusMsg(enable ? 'VIP activado en tu cuenta con todas las skins Corona Imperial VIP.' : 'VIP desactivado en tu cuenta.');
+    audioFX.playUiTick(1100);
+    loadCreatorData();
+  };
+
+  const handleTogglePlayerVip = async (target: PlayerProfile) => {
+    const enable = !target.isVip;
+    try {
+      await grantPlayerVipInDb(target.uid, enable, target.ownedSkins || []);
+      setStatusMsg(
+        enable
+          ? `VIP activado para ${target.username} (+500 CuboCoins diarios y skins Corona Imperial VIP).`
+          : `VIP desactivado para ${target.username}.`
+      );
+      audioFX.playUiTick(1080);
+      loadCreatorData();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'No se pudo cambiar el estado VIP.');
+    }
   };
 
   const handleGrantPlayerCoins = async (target: PlayerProfile, delta: number) => {
@@ -440,10 +523,16 @@ export function ProfilePanel({
   const equippedGlovesSkin = SKINS.find((s) => s.id === (profile.equippedSkins.gloves || 'gloves_default'));
   const equippedAkSkin = SKINS.find((s) => s.id === (profile.equippedSkins.ak47 || 'ak47_default'));
 
-  const filteredDbPlayers = playersDb.filter((p) =>
-    p.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    p.uid.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const cleanSearch = searchQuery.trim().replace(/^#/, '').toLowerCase();
+  const filteredDbPlayers = playersDb.filter((p) => {
+    if (!cleanSearch) return true;
+    const numStr = formatNumericUid(p).toLowerCase();
+    return (
+      p.username.toLowerCase().includes(cleanSearch) ||
+      p.uid.toLowerCase().includes(cleanSearch) ||
+      numStr === cleanSearch
+    );
+  });
 
   const filteredAchievements = ACHIEVEMENTS.filter((a) => {
     if (achCategory === 'all') return true;
@@ -475,27 +564,36 @@ export function ProfilePanel({
             />
             <div className="min-w-0 flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
+                {profile.clanTag && <TagBadge tag={profile.clanTag} />}
                 <h2 className="text-2xl font-display font-bold text-white truncate">
-                  {profile.clanTag ? `[${profile.clanTag}] ` : ''}
                   {profile.username}
                 </h2>
                 {isCreator && <CreatorBadge />}
+                {profile.isVip && <TagBadge tag="VIP" />}
               </div>
 
-              <div className="text-xs font-semibold flex items-center gap-2" style={{ color: rank.color }}>
-                <Trophy className="w-3.5 h-3.5" />
-                <span>{rank.name} · {profile.mmr} MMR</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: rank.color }}>
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>{rank.name} · {profile.mmr} MMR</span>
+                </div>
+                <span className="text-slate-600">·</span>
+                <span className="text-xs font-bold text-sky-400">Nivel {lvlInfo.level}</span>
+                <span className="text-slate-600">·</span>
+                <span className="text-xs font-semibold" style={{ color: activeChar.color }}>
+                  {activeChar.name}
+                </span>
               </div>
 
-              {/* Prominent Player UID with 1-click Copy */}
-              <div className="flex items-center gap-2 bg-[#0B0E14] px-2.5 py-1.5 rounded-lg border border-white/10 w-fit">
-                <span className="text-[11px] text-slate-400 font-mono">
-                  UID: <span className="text-amber-400 font-bold select-all">{profile.uid}</span>
+              {/* Prominent Numeric Player UID with 1-click Copy */}
+              <div className="flex flex-wrap items-center gap-2 bg-[#0B0E14] px-2.5 py-1.5 rounded-lg border border-white/10 w-fit">
+                <span className="text-xs text-slate-300 font-mono">
+                  UID: <span className="text-amber-400 font-black select-all">#{myNumericUid}</span>
                 </span>
                 <button
                   onClick={handleCopyUid}
                   className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-slate-200 font-semibold flex items-center gap-1 transition-all"
-                  title="Copiar UID"
+                  title="Copiar UID numérico"
                 >
                   {copiedUid ? (
                     <>
@@ -579,7 +677,7 @@ export function ProfilePanel({
               </div>
             </div>
 
-            <div className="grid grid-cols-6 gap-2">
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
               {AVATAR_PRESETS.map((preset) => {
                 const selected = profile.avatarUrl === preset.id;
                 return (
@@ -855,11 +953,86 @@ export function ProfilePanel({
                 <Coins className="w-3.5 h-3.5" /> +10,000 Coins
               </button>
               <button
+                onClick={handleToggleSelfVip}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 border ${
+                  profile.isVip
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                    : 'bg-[#0B0E14] border-white/15 text-slate-300 hover:border-amber-400/50'
+                }`}
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-400" /> {profile.isVip ? 'Mi VIP: Activo' : 'Activar Mi VIP'}
+              </button>
+              <button
+                onClick={() => setTagModalTarget({ uid: profile.uid, name: profile.username })}
+                className="px-3.5 py-2 rounded-lg bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/30 text-sky-200 text-xs font-bold flex items-center gap-1.5"
+              >
+                <Tag className="w-3.5 h-3.5" /> Mi TAG
+              </button>
+              <button
                 onClick={loadCreatorData}
                 className="px-3 py-2 rounded-lg bg-[#0B0E14] border border-white/15 hover:border-white/30 text-xs text-slate-200 flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingMod ? 'animate-spin' : ''}`} /> Actualizar
               </button>
+            </div>
+          </div>
+
+          {/* Creator Competitive Elo (MMR) Controls */}
+          <div className="p-4 rounded-xl bg-[#0B0E14]/90 border border-amber-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <span className="text-sm font-bold text-white">Control de Elo Competitivo (Tu Cuenta)</span>
+              </div>
+              <span className="text-xs font-mono font-bold" style={{ color: rank.color }}>
+                Actual: {rank.name} ({profile.mmr} MMR)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { label: 'Bronce I (0)', val: 0 },
+                { label: 'Oro I (1250)', val: 1250 },
+                { label: 'Esmeralda I (3200)', val: 3200 },
+                { label: 'Diamante I (3850)', val: 3850 },
+                { label: 'Leyenda (5500)', val: 5500 },
+                { label: 'Élite Global (6000)', val: 6000 },
+              ].map((preset) => (
+                <button
+                  key={preset.val}
+                  onClick={() => handleSetSelfMmr(preset.val)}
+                  className="px-2.5 py-1.5 rounded bg-[#121721] border border-amber-500/30 hover:bg-amber-500 hover:text-black text-amber-300 text-[11px] font-bold transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                onClick={() => handleSetSelfMmr(profile.mmr - 100)}
+                className="px-2.5 py-1.5 rounded bg-red-500/15 border border-red-500/30 hover:bg-red-500/30 text-red-300 text-[11px] font-mono font-bold"
+              >
+                -100 Elo
+              </button>
+              <button
+                onClick={() => handleSetSelfMmr(profile.mmr + 100)}
+                className="px-2.5 py-1.5 rounded bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-mono font-bold"
+              >
+                +100 Elo
+              </button>
+              <div className="flex items-center gap-1.5 ml-auto">
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={selfEloInput}
+                  onChange={(e) => setSelfEloInput(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded bg-[#121721] border border-white/15 text-xs text-white font-mono outline-none focus:border-amber-400"
+                />
+                <button
+                  onClick={() => handleSetSelfMmr(Number(selfEloInput))}
+                  className="px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
+                >
+                  Fijar Elo
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1034,7 +1207,7 @@ export function ProfilePanel({
                           {op.isCreator && <CreatorBadge compact />}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
-                          {op.team} · {op.roomName}
+                          {op.numericUid ? `UID #${op.numericUid} · ` : ''}{op.team} · {op.roomName}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1081,9 +1254,17 @@ export function ProfilePanel({
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="font-semibold text-white flex items-center gap-1.5 truncate">
-                          <span>{p.clanTag ? `[${p.clanTag}] ` : ''}{p.username}</span>
+                        <div className="font-semibold text-white flex flex-wrap items-center gap-1.5 truncate">
+                          {p.clanTag && <TagBadge tag={p.clanTag} compact />}
+                          <button
+                            type="button"
+                            onClick={() => onInspectPlayer?.(p)}
+                            className="hover:text-amber-400 transition-colors text-left truncate"
+                          >
+                            {p.username}
+                          </button>
                           {p.role === 'creator' && <CreatorBadge compact />}
+                          {p.isVip && <TagBadge tag="VIP" compact />}
                           {p.banned && (
                             <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase">
                               BANEADO
@@ -1091,7 +1272,7 @@ export function ProfilePanel({
                           )}
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono truncate">
-                          {p.mmr} MMR · {p.coins.toLocaleString()} Coins · UID: {p.uid.slice(0, 12)}...
+                          UID #{formatNumericUid(p)} · {getRankForMmr(p.mmr).name} ({p.mmr} MMR) · {p.coins.toLocaleString()} Coins
                         </div>
                         {p.banned && p.banReason && (
                           <div className="text-[10px] text-red-300 truncate">Motivo: {p.banReason}</div>
@@ -1100,30 +1281,61 @@ export function ProfilePanel({
                     </div>
 
                     {p.role !== 'creator' && p.uid !== profile.uid && (
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => handleTogglePlayerVip(p)}
+                          className={`px-2 py-1.5 rounded border font-semibold flex items-center gap-1 ${
+                            p.isVip
+                              ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200 hover:bg-fuchsia-500/30'
+                              : 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <Crown className="w-3 h-3" /> {p.isVip ? 'Quitar VIP' : 'Dar VIP'}
+                        </button>
                         <button
                           onClick={() => setTagModalTarget({ uid: p.uid, name: p.username })}
-                          className="px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-semibold flex items-center gap-1"
+                          className="px-2 py-1.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-semibold flex items-center gap-1"
                         >
-                          <Tag className="w-3.5 h-3.5" /> Dar TAG
+                          <Tag className="w-3 h-3" /> TAG
+                        </button>
+                        <button
+                          onClick={() => handleSetPlayerMmr(p.uid, p.username, (p.mmr || 0) - 100)}
+                          className="px-2 py-1.5 rounded bg-orange-500/15 border border-orange-500/30 text-orange-300 hover:bg-orange-500/25 font-mono font-semibold"
+                        >
+                          -100 Elo
+                        </button>
+                        <button
+                          onClick={() => handleSetPlayerMmr(p.uid, p.username, (p.mmr || 0) + 100)}
+                          className="px-2 py-1.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 font-mono font-semibold"
+                        >
+                          +100 Elo
+                        </button>
+                        <button
+                          onClick={() => {
+                            setEloModalTarget({ uid: p.uid, name: p.username, mmr: p.mmr || 0 });
+                            setEloTargetInput(String(p.mmr || 0));
+                          }}
+                          className="px-2 py-1.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 hover:bg-purple-500/25 font-semibold flex items-center gap-1"
+                        >
+                          <Trophy className="w-3 h-3" /> Elo
                         </button>
                         <button
                           onClick={() => handleGrantPlayerCoins(p, 1000)}
-                          className="px-2.5 py-1.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 font-semibold"
+                          className="px-2 py-1.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 font-semibold"
                         >
                           +1k Coins
                         </button>
                         {p.banned ? (
                           <button
                             onClick={() => handleUnbanPlayer(p.uid, p.username)}
-                            className="px-3 py-1.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 font-bold flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 font-bold flex items-center gap-1"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" /> Desbanear
                           </button>
                         ) : (
                           <button
                             onClick={() => handleBanPlayer(p.uid, p.username)}
-                            className="px-3 py-1.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-bold flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-bold flex items-center gap-1"
                           >
                             <ShieldAlert className="w-3.5 h-3.5" /> Banear
                           </button>
@@ -1134,6 +1346,33 @@ export function ProfilePanel({
                 ))}
               </div>
             </div>
+
+            {bannedRecords.length > 0 && (
+              <div className="space-y-2 pt-3 border-t border-white/10">
+                <div className="text-xs font-bold text-red-300 flex items-center gap-1.5">
+                  <Ban className="w-3.5 h-3.5" /> Registro de Cuentas Baneadas ({bannedRecords.length})
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {bannedRecords.map((b) => (
+                    <div
+                      key={b.uid}
+                      className="p-2.5 rounded-lg bg-red-950/35 border border-red-500/30 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">{b.username}</div>
+                        <div className="text-[10px] text-red-200 truncate">{b.reason}</div>
+                      </div>
+                      <button
+                        onClick={() => handleUnbanPlayer(b.uid, b.username)}
+                        className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 text-[11px] font-bold shrink-0"
+                      >
+                        Desbanear
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1165,19 +1404,25 @@ export function ProfilePanel({
                 <button
                   key={preset}
                   onClick={() => handleApplyTag(preset)}
-                  className="px-2.5 py-1 rounded bg-[#0B0E14] border border-amber-500/30 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-mono font-bold transition-all"
+                  className="transition-transform hover:scale-105"
                 >
-                  [{preset}]
+                  <TagBadge tag={preset} />
                 </button>
               ))}
+              <button
+                onClick={() => handleApplyTag('')}
+                className="px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-bold hover:bg-red-500/25"
+              >
+                Quitar TAG
+              </button>
             </div>
 
             <div className="flex gap-2">
               <input
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value.toUpperCase())}
-                placeholder="Personalizado (ej: TITAN)"
-                maxLength={6}
+                placeholder="Personalizado (máx 8, ej: CREATOR)"
+                maxLength={8}
                 className="flex-1 px-3 py-2 rounded bg-[#0B0E14] border border-white/15 text-xs text-white uppercase font-mono tracking-wider outline-none focus:border-amber-400"
               />
               <button
@@ -1186,6 +1431,69 @@ export function ProfilePanel({
                 className="px-4 py-2 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold"
               >
                 Asignar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal to Grant/Edit Elo (MMR) for a Player */}
+      {eloModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121721] border border-amber-500/40 rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-amber-400" />
+                <h4 className="text-base font-bold text-white">Editar Elo de {eloModalTarget.name}</h4>
+              </div>
+              <button
+                onClick={() => setEloModalTarget(null)}
+                className="text-slate-400 hover:text-white font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="text-xs text-slate-300">
+              Elo actual: <strong className="text-amber-300 font-mono">{eloModalTarget.mmr} MMR</strong> ({getRankForMmr(eloModalTarget.mmr).name})
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { label: 'Bronce I (0)', val: 0 },
+                { label: 'Oro I (1250)', val: 1250 },
+                { label: 'Esmeralda I (3200)', val: 3200 },
+                { label: 'Diamante I (3850)', val: 3850 },
+                { label: 'Leyenda (5500)', val: 5500 },
+                { label: 'Élite Global (6000)', val: 6000 },
+              ].map((p) => (
+                <button
+                  key={p.val}
+                  onClick={async () => {
+                    await handleSetPlayerMmr(eloModalTarget.uid, eloModalTarget.name, p.val);
+                    setEloModalTarget(null);
+                  }}
+                  className="px-2.5 py-1 rounded bg-[#0B0E14] border border-amber-500/30 hover:bg-amber-500 hover:text-black text-amber-300 text-xs font-bold"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                value={eloTargetInput}
+                onChange={(e) => setEloTargetInput(e.target.value)}
+                className="flex-1 px-3 py-2 rounded bg-[#0B0E14] border border-white/15 text-xs text-white font-mono outline-none focus:border-amber-400"
+              />
+              <button
+                onClick={async () => {
+                  await handleSetPlayerMmr(eloModalTarget.uid, eloModalTarget.name, Number(eloTargetInput));
+                  setEloModalTarget(null);
+                }}
+                className="px-4 py-2 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold"
+              >
+                Aplicar Elo
               </button>
             </div>
           </div>

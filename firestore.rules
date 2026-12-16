@@ -49,13 +49,14 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'uid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+        'uid', 'numericUid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
         'kills', 'deaths', 'headshots', 'plants', 'defuses',
-        'clanId', 'clanTag', 'avatarUrl', 'role', 'banned', 'banReason',
+        'clanId', 'clanTag', 'avatarUrl', 'selectedCharacter', 'role', 'isVip', 'vipLastClaimDay', 'banned', 'banReason',
         'equippedSkins', 'ownedSkins', 'claimedRewards', 'claimedAchievements', 'dailyMissions',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
+      && (!('numericUid' in data) || (data.numericUid is number && data.numericUid >= 1 && data.numericUid <= 100000000))
       && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
       && data.mmr is number && data.mmr >= 0 && data.mmr <= 10000
       && data.xp is number && data.xp >= 0 && data.xp <= 10000000
@@ -68,18 +69,34 @@ service cloud.firestore {
       && data.plants is number && data.plants >= 0 && data.plants <= 100000
       && data.defuses is number && data.defuses >= 0 && data.defuses <= 100000
       && (!('clanId' in data) || (data.clanId is string && data.clanId.size() <= 64))
-      && (!('clanTag' in data) || (data.clanTag is string && data.clanTag.size() <= 6))
+      && (!('clanTag' in data) || (data.clanTag is string && data.clanTag.size() <= 8))
       && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 48000))
+      && (!('selectedCharacter' in data) || (data.selectedCharacter is string && data.selectedCharacter.size() <= 40))
       && (!('role' in data) || (data.role in ['player', 'creator']))
+      && (!('isVip' in data) || data.isVip is bool)
+      && (!('vipLastClaimDay' in data) || (data.vipLastClaimDay is string && data.vipLastClaimDay.size() <= 16))
       && (!('banned' in data) || data.banned is bool)
       && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200))
       && data.equippedSkins is map && data.equippedSkins.keys().size() <= 60
-      && data.ownedSkins is list && data.ownedSkins.size() <= 450 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
-      && data.claimedRewards is list && data.claimedRewards.size() <= 30 && (data.claimedRewards.size() == 0 || data.claimedRewards[0] is string)
+      && data.ownedSkins is list && data.ownedSkins.size() <= 500 && (data.ownedSkins.size() == 0 || data.ownedSkins[0] is string)
+      && data.claimedRewards is list && data.claimedRewards.size() <= 80 && (data.claimedRewards.size() == 0 || data.claimedRewards[0] is string)
       && (!('claimedAchievements' in data) || (data.claimedAchievements is list && data.claimedAchievements.size() <= 40 && (data.claimedAchievements.size() == 0 || data.claimedAchievements[0] is string)))
       && data.dailyMissions is map && data.dailyMissions.keys().size() <= 12
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendRecord(data) {
+      return data.keys().hasAll(['uid', 'username', 'mmr', 'addedAt'])
+      && data.keys().hasOnly(['uid', 'numericUid', 'username', 'mmr', 'avatarUrl', 'clanTag', 'role', 'addedAt'])
+      && isValidId(data.uid)
+      && (!('numericUid' in data) || (data.numericUid is number && data.numericUid >= 1 && data.numericUid <= 100000000))
+      && data.username is string && data.username.size() >= 2 && data.username.size() <= 24
+      && data.mmr is number && data.mmr >= 0 && data.mmr <= 10000
+      && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 48000))
+      && (!('clanTag' in data) || (data.clanTag is string && data.clanTag.size() <= 8))
+      && (!('role' in data) || (data.role in ['player', 'creator']))
+      && data.addedAt is timestamp;
     }
 
     function isValidBanRecord(data) {
@@ -99,7 +116,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'id', 'name', 'tag', 'description', 'color', 'emblem',
-        'leaderId', 'memberCount', 'totalMmr', 'createdAt', 'updatedAt'
+        'leaderId', 'memberCount', 'totalMmr', 'xp', 'requiredRole', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.id)
       && data.name is string && data.name.size() >= 3 && data.name.size() <= 28
@@ -110,6 +127,8 @@ service cloud.firestore {
       && isValidId(data.leaderId)
       && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 50
       && data.totalMmr is number && data.totalMmr >= 0 && data.totalMmr <= 500000
+      && (!('xp' in data) || (data.xp is number && data.xp >= 0 && data.xp <= 10000000))
+      && (!('requiredRole' in data) || (data.requiredRole is string && data.requiredRole.size() <= 32))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -163,10 +182,30 @@ service cloud.firestore {
       allow get: if docId == 'connection';
     }
 
-    // --- Players Collection (Public non-PII stats & leaderboard) ---
+    // --- Sequential Numeric UID Counter ---
+    match /counters/{counterId} {
+      allow get: if isSignedIn() && counterId == 'players';
+      allow create: if isVerifiedUser()
+        && counterId == 'players'
+        && incoming().keys().hasAll(['nextUid', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextUid', 'updatedAt'])
+        && incoming().nextUid is number
+        && incoming().nextUid >= 2
+        && incoming().nextUid <= 100000000
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && counterId == 'players'
+        && incoming().keys().hasAll(['nextUid', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextUid', 'updatedAt'])
+        && incoming().nextUid is number
+        && incoming().nextUid == existing().nextUid + 1
+        && incoming().updatedAt == request.time;
+    }
+
+    // --- Players Collection (Public non-PII stats, leaderboard & friend search) ---
     match /players/{playerId} {
       allow get: if isSignedIn() && isValidId(playerId);
-      allow list: if isSignedIn() && resource.data.mmr >= 0;
+      allow list: if isSignedIn();
 
       allow create: if isVerifiedUser()
         && isValidId(playerId)
@@ -174,7 +213,9 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && isValidPlayer(incoming())
         && (!('role' in incoming()) || incoming().role == 'player' || (incoming().role == 'creator' && isCreator()))
+        && (!('isVip' in incoming()) || incoming().isVip == false || isCreator())
         && (!('banned' in incoming()) || incoming().banned == false)
+        && (!('numericUid' in incoming()) || incoming().numericUid != 1 || isCreator())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -189,18 +230,32 @@ service cloud.firestore {
             && (!('banned' in existing()) || existing().banned == false)
             && (!('banned' in incoming()) || incoming().banned == false)
             && (!('role' in incoming()) || incoming().role == 'player' || (incoming().role == 'creator' && isCreator()))
+            && (!('numericUid' in existing()) || incoming().numericUid == existing().numericUid)
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['vipLastClaimDay']) || (('isVip' in existing()) && existing().isVip == true))
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
+              'numericUid', 'username', 'mmr', 'xp', 'coins', 'wins', 'losses',
               'kills', 'deaths', 'headshots', 'plants', 'defuses',
-              'clanId', 'clanTag', 'avatarUrl', 'role', 'equippedSkins', 'ownedSkins',
+              'clanId', 'clanTag', 'avatarUrl', 'selectedCharacter', 'role', 'vipLastClaimDay', 'equippedSkins', 'ownedSkins',
               'claimedRewards', 'claimedAchievements', 'dailyMissions', 'updatedAt'
             ]))
           ||
           (isCreator()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'banned', 'banReason', 'coins', 'mmr', 'ownedSkins', 'role', 'clanTag', 'updatedAt'
+              'numericUid', 'banned', 'banReason', 'coins', 'mmr', 'ownedSkins', 'role', 'isVip', 'clanTag', 'updatedAt'
             ]))
         );
+
+      // Private Friends Subcollection
+      match /friends/{friendUid} {
+        allow get: if isOwner(playerId) && isValidId(friendUid);
+        allow list: if isOwner(playerId);
+        allow create, update: if isOwner(playerId)
+          && isValidId(friendUid)
+          && isValidFriendRecord(incoming())
+          && incoming().uid == friendUid
+          && incoming().addedAt == request.time;
+        allow delete: if isOwner(playerId) && isValidId(friendUid);
+      }
     }
 
     // --- Moderation Bans Collection (Creator only write) ---
@@ -221,7 +276,7 @@ service cloud.firestore {
     // --- Clans Collection ---
     match /clans/{clanId} {
       allow get: if isSignedIn() && isValidId(clanId);
-      allow list: if isSignedIn() && resource.data.memberCount >= 1;
+      allow list: if isSignedIn();
 
       allow create: if isVerifiedUser()
         && isValidId(clanId)
@@ -242,7 +297,7 @@ service cloud.firestore {
         && (
           // Action 1: Leader edits clan identity
           (existing().leaderId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tag', 'description', 'color', 'emblem', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tag', 'description', 'color', 'emblem', 'requiredRole', 'updatedAt']))
           ||
           // Action 2: Atomic join (must not be member before, must exist after)
           (incoming().memberCount == existing().memberCount + 1
@@ -254,6 +309,11 @@ service cloud.firestore {
           (incoming().memberCount == existing().memberCount - 1
             && isClanMember(clanId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalMmr', 'updatedAt']))
+          ||
+          // Action 4: Clan member contributes XP/MMR after match
+          (isClanMember(clanId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'totalMmr', 'updatedAt'])
+            && (!('xp' in existing()) || incoming().xp >= existing().xp))
         );
 
       allow delete: if isVerifiedUser()
@@ -264,7 +324,7 @@ service cloud.firestore {
       // Clan Members Subcollection
       match /members/{memberId} {
         allow get: if isSignedIn() && isValidId(clanId) && isValidId(memberId);
-        allow list: if isSignedIn() && isValidId(clanId) && resource.data.mmr >= 0;
+        allow list: if isSignedIn() && isValidId(clanId);
 
         allow create: if isVerifiedUser()
           && isValidId(clanId)
@@ -303,7 +363,7 @@ service cloud.firestore {
       // Clan Messages Subcollection (Master Gate: must be active clan member)
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(clanId) && isValidId(messageId) && isClanMember(clanId);
-        allow list: if isSignedIn() && isValidId(clanId) && resource.data.createdAt is timestamp && isClanMember(clanId);
+        allow list: if isSignedIn() && isValidId(clanId) && isClanMember(clanId);
 
         allow create: if isVerifiedUser()
           && isValidId(clanId)
@@ -340,4 +400,3 @@ service cloud.firestore {
     }
   }
 }
-

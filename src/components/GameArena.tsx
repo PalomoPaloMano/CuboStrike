@@ -23,12 +23,15 @@ import {
   RotateCw,
   Repeat,
   X,
+  Copy,
+  CheckCheck,
 } from 'lucide-react';
 import {
   GUN_GAME_ORDER,
   MAPS,
   WEAPONS,
   STARTING_MATCH_MONEY,
+  getCharacterById,
   getRankForMmr,
   type GameMode,
   type MapId,
@@ -57,7 +60,7 @@ import {
   type PlayerProfile,
 } from '../client/firebaseService';
 import { ControlsEditor } from './ControlsEditor';
-import { CreatorBadge } from './PlayerAvatar';
+import { CreatorBadge, TagBadge } from './PlayerAvatar';
 
 export interface MatchOverPayload {
   winnerTeam: Team;
@@ -90,6 +93,8 @@ interface GameArenaProps {
 
 interface RemotePlayerSnapshot {
   id: string;
+  numericUid?: number;
+  characterId?: string;
   name: string;
   clanTag?: string;
   mmr: number;
@@ -120,9 +125,11 @@ interface RemotePlayerSnapshot {
 interface KillFeedEntry {
   id: string;
   attackerName: string;
+  attackerTag?: string;
   attackerTeam: Team;
   attackerIsCreator?: boolean;
   victimName: string;
+  victimTag?: string;
   victimTeam: Team;
   victimIsCreator?: boolean;
   weaponId: WeaponId;
@@ -132,6 +139,7 @@ interface KillFeedEntry {
 interface ChatMsg {
   id: string;
   senderName: string;
+  senderTag?: string;
   senderIsCreator?: boolean;
   team: Team;
   scope: 'all' | 'team';
@@ -208,6 +216,8 @@ export function GameArena({
   const [matchBanner, setMatchBanner] = useState<MatchOverPayload | null>(null);
   const [pingMs, setPingMs] = useState(24);
   const [hitMarker, setHitMarker] = useState<'none' | 'body' | 'head'>('none');
+  const [hitDamageBadge, setHitDamageBadge] = useState<{ amount: number; head: boolean } | null>(null);
+  const [copiedRoomId, setCopiedRoomId] = useState(false);
   const [damageFlash, setDamageFlash] = useState(false);
   const [damageDirDeg, setDamageDirDeg] = useState<number | null>(null);
   const [killCallout, setKillCallout] = useState<{ text: string; head: boolean } | null>(null);
@@ -439,7 +449,7 @@ export function GameArena({
     scene.environment = envTex;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(75, width / height, 0.08, 220);
+    const camera = new THREE.PerspectiveCamera(75, width / height, 0.08, 380);
     scene.add(camera);
 
     const vmRoot = new THREE.Group();
@@ -537,7 +547,7 @@ export function GameArena({
     ) => {
       if (vmMesh) vmRoot.remove(vmMesh);
       vmMesh = buildWeaponMesh(wId, skinId, team, gloveSkinId);
-      if (wId === 'knife' || wId === 'butterfly' || wId === 'm9bayonet' || wId === 'talon') {
+      if (wId === 'knife' || wId === 'butterfly' || wId === 'm9bayonet' || wId === 'talon' || wId === 'stiletto') {
         vmMesh.position.set(0.26, -0.22, -0.42);
         vmMesh.rotation.set(0.15, -0.35, 0.2);
       } else if (wId === 'dualies') {
@@ -564,28 +574,28 @@ export function GameArena({
       }
       const mDef = MAPS[mId];
       scene.background = new THREE.Color(mDef.skyColor);
-      scene.fog = new THREE.FogExp2(mDef.fogColor, 0.011);
+      scene.fog = new THREE.FogExp2(mDef.fogColor, 0.007);
 
       const hemi = new THREE.HemisphereLight(mDef.ambientColor, 0x1e293b, 0.85);
       mapGroup.add(hemi);
 
       const perf = deviceRef.current.performanceTier;
       const sun = new THREE.DirectionalLight(mDef.sunColor, 1.55);
-      sun.position.set(28, 46, 22);
+      sun.position.set(36, 58, 28);
       sun.castShadow = !isSoftwareGl && perf !== 'low';
       const smSize = perf === 'high' ? 1024 : 512;
       sun.shadow.mapSize.set(smSize, smSize);
-      sun.shadow.camera.left = -45;
-      sun.shadow.camera.right = 45;
-      sun.shadow.camera.top = 45;
-      sun.shadow.camera.bottom = -45;
+      sun.shadow.camera.left = -78;
+      sun.shadow.camera.right = 78;
+      sun.shadow.camera.top = 78;
+      sun.shadow.camera.bottom = -78;
       sun.shadow.bias = -0.0005;
       mapGroup.add(sun);
 
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
       const horizonFloor = new THREE.Mesh(
-        new THREE.PlaneGeometry(320, 320),
+        new THREE.PlaneGeometry(480, 480),
         getBlockMaterial(mDef.floorMaterial, maxAniso)
       );
       horizonFloor.rotation.x = -Math.PI / 2;
@@ -639,9 +649,9 @@ export function GameArena({
       const outerMat = new THREE.MeshStandardMaterial({ color: outerColor, roughness: 0.9 });
       for (let i = 0; i < 16; i++) {
         const angle = (i / 16) * Math.PI * 2;
-        const dist = 62 + (i % 3) * 14;
-        const h = 10 + (i % 4) * 5;
-        const bg = new THREE.Mesh(new THREE.BoxGeometry(10, h, 10), outerMat);
+        const dist = 94 + (i % 3) * 18;
+        const h = 14 + (i % 4) * 6;
+        const bg = new THREE.Mesh(new THREE.BoxGeometry(12, h, 12), outerMat);
         bg.position.set(Math.cos(angle) * dist, h / 2 - 0.1, Math.sin(angle) * dist);
         mapGroup.add(bg);
       }
@@ -847,6 +857,8 @@ export function GameArena({
             password,
             team: preferredTeam,
             playerId: p.uid,
+            numericUid: p.numericUid,
+            characterId: p.selectedCharacter || 'recruit',
             idToken,
             name: p.username,
             clanTag: p.clanTag,
@@ -1056,7 +1068,7 @@ export function GameArena({
           const wId = msg.weaponId as WeaponId;
           const dist = Math.hypot(ox - gameRef.current.x, oz - gameRef.current.z);
           audioFX.playGunshot(wId, dist);
-          if (wId !== 'knife' && wId !== 'butterfly' && wId !== 'm9bayonet' && wId !== 'talon' && wId !== 'gloves') {
+          if (wId !== 'knife' && wId !== 'butterfly' && wId !== 'm9bayonet' && wId !== 'talon' && wId !== 'stiletto' && wId !== 'gloves') {
             spawnTracer(ox, oy, oz, hx, hy, hz, Boolean(msg.hitPlayer), true);
           }
           break;
@@ -1065,10 +1077,17 @@ export function GameArena({
         case 'hit_confirm': {
           const hs = Boolean(msg.headshot);
           const killed = Boolean(msg.killed);
+          const dmgVal = Number(msg.damage) || 0;
           audioFX.playHitmarker(hs);
           setHitMarker(hs ? 'head' : 'body');
+          if (dmgVal > 0) {
+            setHitDamageBadge({ amount: dmgVal, head: hs });
+          }
           if (hitTimerRef.current) clearTimeout(hitTimerRef.current);
-          hitTimerRef.current = window.setTimeout(() => setHitMarker('none'), 160);
+          hitTimerRef.current = window.setTimeout(() => {
+            setHitMarker('none');
+            setHitDamageBadge(null);
+          }, 320);
 
           if (killed) {
             killStreakRef.current += 1;
@@ -1122,9 +1141,11 @@ export function GameArena({
           const entry: KillFeedEntry = {
             id: `${Date.now()}_${Math.random()}`,
             attackerName: String(msg.attackerName),
+            attackerTag: msg.attackerTag ? String(msg.attackerTag) : undefined,
             attackerTeam: msg.attackerTeam as Team,
             attackerIsCreator: Boolean(msg.attackerIsCreator),
             victimName: String(msg.victimName),
+            victimTag: msg.victimTag ? String(msg.victimTag) : undefined,
             victimTeam: msg.victimTeam as Team,
             victimIsCreator: Boolean(msg.victimIsCreator),
             weaponId: msg.weaponId as WeaponId,
@@ -1282,6 +1303,7 @@ export function GameArena({
           const cMsg: ChatMsg = {
             id: `${Date.now()}_${Math.random()}`,
             senderName: String(msg.senderName),
+            senderTag: msg.senderTag ? String(msg.senderTag) : undefined,
             senderIsCreator: Boolean(msg.senderIsCreator),
             team: msg.team as Team,
             scope: msg.scope as 'all' | 'team',
@@ -1312,10 +1334,11 @@ export function GameArena({
     const triggerReload = () => {
       const g = gameRef.current;
       const w = WEAPONS[g.activeWeapon];
+      const myChar = getCharacterById(profileRef.current.selectedCharacter);
       if (!g.ammoMap.has(g.activeWeapon)) initWeaponAmmo(g.activeWeapon);
       const ammo = g.ammoMap.get(g.activeWeapon)!;
       if (w.reloadTime > 0 && ammo.mag < w.magSize && ammo.reserve > 0 && g.reloadingUntil <= performance.now()) {
-        g.reloadingUntil = performance.now() + w.reloadTime * 1000;
+        g.reloadingUntil = performance.now() + w.reloadTime * 1000 * myChar.reloadMult;
         setReloading(true);
         audioFX.playReload();
       }
@@ -1349,7 +1372,8 @@ export function GameArena({
         g.activeWeapon === 'knife' ||
         g.activeWeapon === 'butterfly' ||
         g.activeWeapon === 'm9bayonet' ||
-        g.activeWeapon === 'talon';
+        g.activeWeapon === 'talon' ||
+        g.activeWeapon === 'stiletto';
 
       if (isMelee) {
         g.meleeSwingUntil = now + 260;
@@ -1389,6 +1413,99 @@ export function GameArena({
       _vec3A.set((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, -1).applyEuler(_euler).normalize();
 
       const eyeY = g.y + (g.crouch ? 1.15 : 1.62);
+
+      // Client-side hit detection against rendered enemies (makes bot & peer hits match crosshair visuals)
+      const rayBoxDist = (
+        ox: number,
+        oy: number,
+        oz: number,
+        dx: number,
+        dy: number,
+        dz: number,
+        minX: number,
+        minY: number,
+        minZ: number,
+        maxX: number,
+        maxY: number,
+        maxZ: number,
+        maxDist: number
+      ): number | null => {
+        let tmin = 0;
+        let tmax = maxDist;
+        const axes: Array<[number, number, number, number]> = [
+          [ox, dx, minX, maxX],
+          [oy, dy, minY, maxY],
+          [oz, dz, minZ, maxZ],
+        ];
+        for (const [o, d, bmin, bmax] of axes) {
+          if (Math.abs(d) < 1e-6) {
+            if (o < bmin || o > bmax) return null;
+          } else {
+            let t1 = (bmin - o) / d;
+            let t2 = (bmax - o) / d;
+            if (t1 > t2) [t1, t2] = [t2, t1];
+            tmin = Math.max(tmin, t1);
+            tmax = Math.min(tmax, t2);
+            if (tmin > tmax) return null;
+          }
+        }
+        return tmin >= 0 && tmin <= maxDist ? tmin : null;
+      };
+
+      const mainWallDist = findLocalWallHitDist(g.x, eyeY, g.z, _vec3A.x, _vec3A.y, _vec3A.z, w.range).dist;
+      let clientHit: { targetId: string; headshot: boolean } | undefined;
+      let closestTargetDist = mainWallDist;
+      for (const rp of g.remotePlayers.values()) {
+        if (!rp.alive || rp.team === g.myTeam) continue;
+        const rig = avatarRigs.get(rp.id);
+        const rx = rig ? rig.root.position.x : rp.x;
+        const ry = rig ? rig.root.position.y : rp.y;
+        const rz = rig ? rig.root.position.z : rp.z;
+        const headMinY = rp.crouch ? ry + 0.95 : ry + 1.32;
+        const headMaxY = rp.crouch ? ry + 1.48 : ry + 1.9;
+        const bodyMinY = ry - 0.1;
+
+        const tHead = rayBoxDist(
+          g.x,
+          eyeY,
+          g.z,
+          _vec3A.x,
+          _vec3A.y,
+          _vec3A.z,
+          rx - 0.38,
+          headMinY,
+          rz - 0.38,
+          rx + 0.38,
+          headMaxY,
+          rz + 0.38,
+          closestTargetDist
+        );
+        if (tHead !== null && tHead < closestTargetDist) {
+          closestTargetDist = tHead;
+          clientHit = { targetId: rp.id, headshot: true };
+          continue;
+        }
+        const tBody = rayBoxDist(
+          g.x,
+          eyeY,
+          g.z,
+          _vec3A.x,
+          _vec3A.y,
+          _vec3A.z,
+          rx - 0.52,
+          bodyMinY,
+          rz - 0.52,
+          rx + 0.52,
+          headMinY,
+          rz + 0.52,
+          closestTargetDist
+        );
+        if (tBody !== null && tBody < closestTargetDist) {
+          closestTargetDist = tBody;
+          clientHit = { targetId: rp.id, headshot: false };
+        }
+      }
+
       if (!isMelee) {
         const rightVec = new THREE.Vector3(1, 0, 0).applyEuler(_euler);
         const muzzleX = g.scoped ? g.x : g.x + rightVec.x * 0.16;
@@ -1405,15 +1522,17 @@ export function GameArena({
                   _vec3A.z + (Math.random() - 0.5) * 0.09
                 ).normalize();
           const wallRes = findLocalWallHitDist(g.x, eyeY, g.z, pDir.x, pDir.y, pDir.z, 45);
+          const hitDist = p === 0 && clientHit ? Math.min(wallRes.dist, closestTargetDist) : wallRes.dist;
+          const isPlayerHit = p === 0 && Boolean(clientHit);
           spawnTracer(
             muzzleX,
             muzzleY,
             muzzleZ,
-            g.x + pDir.x * wallRes.dist,
-            eyeY + pDir.y * wallRes.dist,
-            g.z + pDir.z * wallRes.dist,
-            false,
-            wallRes.hitWall
+            g.x + pDir.x * hitDist,
+            eyeY + pDir.y * hitDist,
+            g.z + pDir.z * hitDist,
+            isPlayerHit,
+            wallRes.hitWall || isPlayerHit
           );
         }
       }
@@ -1423,6 +1542,7 @@ export function GameArena({
         weaponId: g.activeWeapon,
         origin: { x: g.x, y: eyeY, z: g.z },
         dir: { x: _vec3A.x, y: _vec3A.y, z: _vec3A.z },
+        ...(clientHit ? { clientHit } : {}),
       });
     };
     gameRef.current.triggerShotFn = performShot;
@@ -1601,7 +1721,8 @@ export function GameArena({
       let rz = Math.max(mDef.bounds.minZ + rad, Math.min(mDef.bounds.maxZ - rad, nz));
 
       for (const b of mDef.blocks) {
-        if (py >= b.y + b.h / 2 - 0.12 || py + 1.75 <= b.y - b.h / 2) continue;
+        const top = b.y + b.h / 2;
+        if (top - py <= 0.72 || py + 1.75 <= b.y - b.h / 2) continue;
         const minX = b.x - b.w / 2;
         const maxX = b.x + b.w / 2;
         const minZ = b.z - b.d / 2;
@@ -1625,7 +1746,7 @@ export function GameArena({
       let floorY = 0;
       for (const b of mDef.blocks) {
         const top = b.y + b.h / 2;
-        if (top <= py + 0.55 && top > floorY) {
+        if (top <= py + 0.78 && top > floorY) {
           if (
             px >= b.x - b.w / 2 - 0.3 &&
             px <= b.x + b.w / 2 + 0.3 &&
@@ -1683,9 +1804,12 @@ export function GameArena({
         camera.updateProjectionMatrix();
       }
 
+      const myChar = getCharacterById(profileRef.current.selectedCharacter);
+
       // Reload progress & completion check
       if (g.reloadingUntil > 0) {
         const w = WEAPONS[g.activeWeapon];
+        const totalReloadMs = w.reloadTime * 1000 * myChar.reloadMult;
         if (now >= g.reloadingUntil) {
           g.reloadingUntil = 0;
           setReloading(false);
@@ -1699,8 +1823,8 @@ export function GameArena({
             setAmmoInMag(ammo.mag);
             setAmmoReserve(ammo.reserve);
           }
-        } else if (w.reloadTime > 0) {
-          const pct = Math.max(0, Math.min(1, 1 - (g.reloadingUntil - now) / (w.reloadTime * 1000)));
+        } else if (totalReloadMs > 0) {
+          const pct = Math.max(0, Math.min(1, 1 - (g.reloadingUntil - now) / totalReloadMs));
           setReloadProgress(pct);
         }
       }
@@ -1729,7 +1853,7 @@ export function GameArena({
           fwd /= len;
           strafe /= len;
 
-          const baseSpeed = 6.6 * WEAPONS[g.activeWeapon].moveMult;
+          const baseSpeed = 6.6 * WEAPONS[g.activeWeapon].moveMult * myChar.speedMult;
           const speed = baseSpeed * (g.crouch ? 0.56 : walking ? 0.65 : 1.0);
           const sinY = Math.sin(g.yaw);
           const cosY = Math.cos(g.yaw);
@@ -1739,7 +1863,7 @@ export function GameArena({
           g.x = res.x;
           g.z = res.z;
 
-          if (g.grounded && !walking && !g.crouch && now - g.lastFootstepAt > 360) {
+          if (g.grounded && !walking && !g.crouch && !myChar.silentSteps && now - g.lastFootstepAt > 360) {
             g.lastFootstepAt = now;
             audioFX.playFootstep();
           }
@@ -1840,7 +1964,13 @@ export function GameArena({
 
         const prevX = rig.root.position.x;
         const prevZ = rig.root.position.z;
-        rig.root.position.lerp(_vec3A.set(rp.x, rp.y, rp.z), 0.35);
+        _vec3A.set(rp.x, rp.y, rp.z);
+        if (rig.root.position.distanceToSquared(_vec3A) > 16) {
+          rig.root.position.copy(_vec3A);
+        } else {
+          const lerpAlpha = Math.min(1, 1 - Math.exp(-24 * dt));
+          rig.root.position.lerp(_vec3A, lerpAlpha);
+        }
         rig.root.rotation.y = rp.yaw;
         rig.root.scale.y = rp.crouch ? 0.72 : 1.0;
         rig.headGroup.rotation.x = rp.pitch * 0.7;
@@ -2022,12 +2152,23 @@ export function GameArena({
           rctx.clearRect(0, 0, rs, rs);
           rctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
           rctx.fillRect(0, 0, rs, rs);
-          const scale = rs / 92;
+          const mapSpan = Math.max(
+            mDef.bounds.maxX - mDef.bounds.minX,
+            mDef.bounds.maxZ - mDef.bounds.minZ
+          ) + 6;
+          const scale = rs / mapSpan;
           const cx = rs / 2;
           const cy = rs / 2;
 
-          rctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
           for (const b of mDef.blocks) {
+            const top = b.y + b.h / 2;
+            if (b.material === 'glass_wall') {
+              rctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+            } else if (top <= 2.4 && b.w >= 4 && b.d >= 4) {
+              rctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
+            } else {
+              rctx.fillStyle = 'rgba(148, 163, 184, 0.36)';
+            }
             rctx.fillRect(cx + (b.x - b.w / 2) * scale, cy + (b.z - b.d / 2) * scale, b.w * scale, b.d * scale);
           }
 
@@ -2286,8 +2427,8 @@ export function GameArena({
 
   const buyCategories: Record<'rifles' | 'smg' | 'pistols' | 'utility', WeaponId[]> = {
     rifles: ['famas', 'galil', 'ak47', 'm4a1', 'aug', 'sg553', 'm249', 'negev', 'scout', 'scar20', 'awp'],
-    smg: ['mac10', 'mp5', 'mp7', 'ump45', 'bizon', 'p90', 'nova', 'xm1014'],
-    pistols: ['usp', 'glock', 'dualies', 'cz75', 'fiveseven', 'deagle'],
+    smg: ['mac10', 'mp5', 'mp7', 'ump45', 'bizon', 'p90', 'vector', 'nova', 'xm1014', 'mag7'],
+    pistols: ['usp', 'glock', 'dualies', 'cz75', 'fiveseven', 'deagle', 'r8'],
     utility: ['he', 'smoke', 'flash'],
   };
 
@@ -2389,6 +2530,17 @@ export function GameArena({
                 }`}
               />
             )}
+            {hitDamageBadge && (
+              <div
+                className={`absolute -top-7 px-1.5 py-0.5 rounded font-mono-num text-[11px] font-black shadow ${
+                  hitDamageBadge.head
+                    ? 'bg-red-600/90 text-white'
+                    : 'bg-amber-500/90 text-black'
+                }`}
+              >
+                -{hitDamageBadge.amount}
+              </div>
+            )}
             {reloading && (
               <div className="absolute -bottom-6 w-20 h-1.5 rounded-full bg-slate-900/90 border border-white/20 overflow-hidden">
                 <div
@@ -2461,9 +2613,11 @@ export function GameArena({
               </div>
             ) : (
               <>
-                <div className="text-[10px] text-slate-400 uppercase">{phase === 'freeze' ? 'Compra' : mode}</div>
+                <div className="text-[10px] text-slate-400 uppercase">
+                  {phase === 'freeze' ? 'Compra (20s)' : mode === 'training' ? 'Práctica' : mode}
+                </div>
                 <div className="text-lg sm:text-xl font-display font-bold text-amber-400 font-mono-num">
-                  {Math.floor(timeLeftSec / 60)}:{String(timeLeftSec % 60).padStart(2, '0')}
+                  {mode === 'training' ? 'LIBRE' : `${Math.floor(timeLeftSec / 60)}:${String(timeLeftSec % 60).padStart(2, '0')}`}
                 </div>
               </>
             )}
@@ -2473,6 +2627,18 @@ export function GameArena({
             <div className="text-lg sm:text-xl font-display font-bold text-white font-mono-num">{roundT}</div>
           </div>
         </div>
+
+        {phase === 'freeze' && (
+          <div className="px-4 py-1.5 rounded bg-amber-500/95 text-black font-display font-bold text-xs tracking-wide shadow-lg border border-amber-300">
+            FASE DE COMPRA ({timeLeftSec}s) · Pulsa [{formatKeyCode(keysCfg.buy)}] para comprar armas
+          </div>
+        )}
+
+        {mode === 'training' && (
+          <div className="px-3.5 py-1 rounded bg-[#0B0E14]/90 border border-emerald-400/50 text-emerald-300 text-[11px] font-display font-bold">
+            MODO ENTRENAMIENTO · Pulsa [{formatKeyCode(keysCfg.buy)}] para probar cualquier arma gratis
+          </div>
+        )}
 
         {mode === 'gungame' && (
           <div className="px-3 py-0.5 rounded bg-[#0B0E14]/90 border border-sky-400/40 text-sky-300 text-[11px] font-display font-bold">
@@ -2566,6 +2732,7 @@ export function GameArena({
               className="px-2.5 py-1 rounded bg-[#0B0E14]/85 border border-white/10 text-xs flex items-center gap-1.5"
             >
               {kf.attackerIsCreator && <CreatorBadge compact />}
+              {kf.attackerTag && <TagBadge tag={kf.attackerTag} compact />}
               <span className={kf.attackerTeam === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {kf.attackerName}
               </span>
@@ -2573,6 +2740,7 @@ export function GameArena({
                 [{WEAPONS[kf.weaponId].name}]{kf.headshot ? ' HS' : ''}
               </span>
               {kf.victimIsCreator && <CreatorBadge compact />}
+              {kf.victimTag && <TagBadge tag={kf.victimTag} compact />}
               <span className={kf.victimTeam === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {kf.victimName}
               </span>
@@ -2608,6 +2776,7 @@ export function GameArena({
             <div key={c.id} className="px-2 py-0.5 rounded bg-[#0B0E14]/75 text-xs flex flex-wrap items-center gap-1">
               <span className="text-slate-400">{c.scope === 'team' ? '[EQUIPO]' : '[TODOS]'}</span>
               {c.senderIsCreator && <CreatorBadge compact />}
+              {c.senderTag && <TagBadge tag={c.senderTag} compact />}
               <span className={c.team === 'CT' ? 'text-sky-400 font-semibold' : 'text-amber-400 font-semibold'}>
                 {c.senderName}:
               </span>
@@ -2783,7 +2952,11 @@ export function GameArena({
       {/* Spectator / Dead Banner */}
       {connected && !alive && !matchBanner && (
         <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-10 px-5 py-2 rounded bg-red-950/90 border border-red-500/40 text-red-200 text-sm font-semibold">
-          {mode === 'tdm' || mode === 'gungame' ? 'Eliminado · Reapareciendo en 2.5s...' : 'Eliminado · Esperando siguiente ronda'}
+          {mode === 'training'
+            ? 'Eliminado · Reapareciendo en 1.2s...'
+            : mode === 'tdm' || mode === 'gungame'
+            ? 'Eliminado · Reapareciendo en 2.5s...'
+            : 'Eliminado · Esperando siguiente ronda'}
         </div>
       )}
 
@@ -2793,10 +2966,19 @@ export function GameArena({
           <div className="w-full max-w-3xl bg-[#121721] border border-white/15 rounded-xl p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
               <div>
-                <h2 className="text-xl font-display font-bold text-white">Armería Táctica de Partida</h2>
+                <h2 className="text-xl font-display font-bold text-white">
+                  {mode === 'training' ? 'Armería Libre de Entrenamiento' : 'Armería Táctica de Partida'}
+                </h2>
                 <p className="text-xs text-slate-400">
-                  Equipo {myTeam === 'CT' ? 'Antiterrorista' : 'Terrorista'} · Fondos disponibles:{' '}
-                  <span className="text-emerald-400 font-mono-num font-bold">${money}</span>
+                  Equipo {myTeam === 'CT' ? 'Antiterrorista' : 'Terrorista'} ·{' '}
+                  {mode === 'training' ? (
+                    <span className="text-emerald-400 font-semibold">Armas gratis e ilimitadas para practicar</span>
+                  ) : (
+                    <>
+                      Fondos disponibles:{' '}
+                      <span className="text-emerald-400 font-mono-num font-bold">${money}</span>
+                    </>
+                  )}
                 </p>
               </div>
               <button
@@ -2900,11 +3082,25 @@ export function GameArena({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-3xl bg-[#121721]/95 border border-white/15 rounded-xl p-5 shadow-2xl"
           >
-            <div className="flex items-center justify-between mb-4 pb-2 border-b border-white/10">
-              <span className="font-display font-bold text-lg text-white">{roomName}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <span className="font-display font-bold text-lg text-white">{roomName}</span>
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(roomId).catch(() => {});
+                    setCopiedRoomId(true);
+                    setTimeout(() => setCopiedRoomId(false), 2000);
+                  }}
+                  className="px-2 py-0.5 rounded bg-[#0B0E14] border border-white/15 hover:border-amber-400 text-[11px] font-mono text-amber-300 flex items-center gap-1"
+                  title="Copiar ID de Sala para invitar amigos"
+                >
+                  <span>ID: {roomId}</span>
+                  {copiedRoomId ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                </button>
+              </div>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-slate-400 font-mono-num">
-                  CT {roundCT} — {roundT} T · Ping {pingMs}ms
+                  CT {roundCT} — {roundT} T · Primero a 5 rondas · {pingMs}ms
                 </span>
                 <button
                   onClick={() => setShowScoreboard(false)}
@@ -2933,8 +3129,8 @@ export function GameArena({
                               {rank.name}
                             </span>
                             {p.isCreator && <CreatorBadge compact />}
+                            {p.clanTag && <TagBadge tag={p.clanTag} compact />}
                             <span className={`truncate ${p.alive ? 'text-white' : 'text-slate-500 line-through'}`}>
-                              {p.clanTag ? `[${p.clanTag}] ` : ''}
                               {p.name}
                             </span>
                           </div>
@@ -3044,6 +3240,23 @@ export function GameArena({
                   ? 'Equilibrado'
                   : 'Fluido'}
               </span>
+            </div>
+
+            <div className="text-[11px] bg-[#0B0E14] px-3 py-2 rounded-lg border border-amber-500/25 flex items-center justify-between">
+              <span className="text-slate-300 font-mono">
+                ID de Sala: <strong className="text-amber-300 select-all">{roomId}</strong>
+              </span>
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(roomId).catch(() => {});
+                  setCopiedRoomId(true);
+                  setTimeout(() => setCopiedRoomId(false), 2000);
+                }}
+                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 font-semibold flex items-center gap-1"
+              >
+                {copiedRoomId ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedRoomId ? 'Copiado' : 'Copiar ID'}</span>
+              </button>
             </div>
 
             <div>

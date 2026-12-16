@@ -39,12 +39,12 @@ class TacticalAudio {
 
     const now = ctx.currentTime;
 
-    if (weaponId === 'knife' || weaponId === 'butterfly' || weaponId === 'm9bayonet' || weaponId === 'talon') {
+    if (weaponId === 'knife' || weaponId === 'butterfly' || weaponId === 'm9bayonet' || weaponId === 'talon' || weaponId === 'stiletto') {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(
-        weaponId === 'butterfly' ? 620 : weaponId === 'talon' ? 560 : weaponId === 'm9bayonet' ? 420 : 480,
+        weaponId === 'stiletto' ? 680 : weaponId === 'butterfly' ? 620 : weaponId === 'talon' ? 560 : weaponId === 'm9bayonet' ? 420 : 480,
         now
       );
       osc.frequency.exponentialRampToValueAtTime(140, now + 0.09);
@@ -58,7 +58,7 @@ class TacticalAudio {
 
     const isSuppressed = weaponId === 'usp' || weaponId === 'm4a1' || weaponId === 'mp5';
     const isSniper = weaponId === 'awp' || weaponId === 'scout' || weaponId === 'scar20';
-    const isShotgun = weaponId === 'nova' || weaponId === 'xm1014';
+    const isShotgun = weaponId === 'nova' || weaponId === 'xm1014' || weaponId === 'mag7';
 
     const dur = isSniper ? 0.34 : isShotgun ? 0.28 : isSuppressed ? 0.11 : 0.18;
     const noise = ctx.createBufferSource();
@@ -75,7 +75,7 @@ class TacticalAudio {
         ? 2200
         : isSuppressed
         ? 1600
-        : weaponId === 'mp7' || weaponId === 'bizon' || weaponId === 'cz75'
+        : weaponId === 'mp7' || weaponId === 'bizon' || weaponId === 'cz75' || weaponId === 'vector'
         ? 3100
         : 2800,
       now
@@ -109,9 +109,9 @@ class TacticalAudio {
         ? 150
         : isShotgun
         ? 110
-        : weaponId === 'deagle'
+        : weaponId === 'deagle' || weaponId === 'r8'
         ? 195
-        : weaponId === 'dualies' || weaponId === 'cz75'
+        : weaponId === 'dualies' || weaponId === 'cz75' || weaponId === 'vector'
         ? 180
         : weaponId === 'm249' || weaponId === 'negev'
         ? 145

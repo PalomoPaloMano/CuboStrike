@@ -1,5 +1,5 @@
 export type Team = 'CT' | 'T';
-export type GameMode = 'defusal' | 'tdm' | 'gungame' | 'competitive';
+export type GameMode = 'defusal' | 'tdm' | 'gungame' | 'competitive' | 'training';
 export type MapId =
   | 'dust2'
   | 'warehouse'
@@ -34,15 +34,26 @@ export interface AvatarPresetDef {
   accent: string;
   visor: string;
   tag: string;
+  style?: 'visor' | 'goggles' | 'cyclops' | 'mask' | 'crown' | 'crosshair';
 }
 
 export const AVATAR_PRESETS: AvatarPresetDef[] = [
-  { id: 'preset:ct_alpha', label: 'Operador CT Alpha', bg: '#0F2942', accent: '#38BDF8', visor: '#7DD3FC', tag: 'CT' },
-  { id: 'preset:t_ghost', label: 'Asalto T Fantasma', bg: '#451A03', accent: '#F97316', visor: '#FDE047', tag: 'T' },
-  { id: 'preset:sniper_awp', label: 'Francotirador AWP', bg: '#14532D', accent: '#34D399', visor: '#A7F3D0', tag: 'AWP' },
-  { id: 'preset:cyber_neon', label: 'Cyber Neon Rider', bg: '#3B0764', accent: '#EC4899', visor: '#22D3EE', tag: 'NEON' },
-  { id: 'preset:gold_elite', label: 'Comandante Dorado', bg: '#422006', accent: '#F59E0B', visor: '#FEF08A', tag: 'ELITE' },
-  { id: 'preset:crimson_web', label: 'Carmesí Táctico', bg: '#450A0A', accent: '#EF4444', visor: '#FCA5A5', tag: 'WEB' },
+  { id: 'preset:ct_alpha', label: 'Operador CT Alpha', bg: '#0F2942', accent: '#38BDF8', visor: '#7DD3FC', tag: 'CT', style: 'visor' },
+  { id: 'preset:t_ghost', label: 'Asalto T Fantasma', bg: '#451A03', accent: '#F97316', visor: '#FDE047', tag: 'T', style: 'mask' },
+  { id: 'preset:sniper_awp', label: 'Francotirador AWP', bg: '#14532D', accent: '#34D399', visor: '#A7F3D0', tag: 'AWP', style: 'crosshair' },
+  { id: 'preset:cyber_neon', label: 'Cyber Neon Rider', bg: '#3B0764', accent: '#EC4899', visor: '#22D3EE', tag: 'NEON', style: 'cyclops' },
+  { id: 'preset:gold_elite', label: 'Comandante Dorado', bg: '#422006', accent: '#F59E0B', visor: '#FEF08A', tag: 'ELITE', style: 'crown' },
+  { id: 'preset:crimson_web', label: 'Carmesí Táctico', bg: '#450A0A', accent: '#EF4444', visor: '#FCA5A5', tag: 'WEB', style: 'goggles' },
+  { id: 'preset:arctic_titan', label: 'Titán Ártico', bg: '#0C4A6E', accent: '#E0F2FE', visor: '#38BDF8', tag: 'ICE', style: 'visor' },
+  { id: 'preset:shadow_ninja', label: 'Ninja Sombrío', bg: '#09090B', accent: '#6366F1', visor: '#C084FC', tag: 'SHDW', style: 'mask' },
+  { id: 'preset:biohazard', label: 'Escuadrón Tóxico', bg: '#1A2E05', accent: '#84CC16', visor: '#BEF264', tag: 'TOX', style: 'goggles' },
+  { id: 'preset:samurai_red', label: 'Samurái Carmesí', bg: '#4C0519', accent: '#F43F5E', visor: '#FDE047', tag: 'ONI', style: 'crown' },
+  { id: 'preset:emerald_guard', label: 'Guardián Esmeralda', bg: '#022C22', accent: '#10B981', visor: '#6EE7B7', tag: 'GRD', style: 'visor' },
+  { id: 'preset:solar_phoenix', label: 'Fénix Solar', bg: '#431407', accent: '#FB923C', visor: '#FEF08A', tag: 'PHX', style: 'cyclops' },
+  { id: 'preset:cyborg_zero', label: 'Cyborg Zero', bg: '#1E1B4B', accent: '#22D3EE', visor: '#F472B6', tag: 'BOT', style: 'goggles' },
+  { id: 'preset:valkyrie_sky', label: 'Valkiria Celeste', bg: '#172554', accent: '#60A5FA', visor: '#FFFFFF', tag: 'VAL', style: 'crown' },
+  { id: 'preset:desert_fox', label: 'Zorro del Desierto', bg: '#451A03', accent: '#D97706', visor: '#FDE68A', tag: 'DUST', style: 'crosshair' },
+  { id: 'preset:void_spectre', label: 'Espectro del Vacío', bg: '#2E1065', accent: '#A855F7', visor: '#E879F9', tag: 'VOID', style: 'mask' },
 ];
 
 export type WeaponId =
@@ -51,20 +62,24 @@ export type WeaponId =
   | 'butterfly'
   | 'm9bayonet'
   | 'talon'
+  | 'stiletto'
   | 'usp'
   | 'glock'
   | 'dualies'
   | 'cz75'
   | 'fiveseven'
   | 'deagle'
+  | 'r8'
   | 'mac10'
   | 'mp5'
   | 'mp7'
   | 'ump45'
   | 'bizon'
   | 'p90'
+  | 'vector'
   | 'nova'
   | 'xm1014'
+  | 'mag7'
   | 'famas'
   | 'galil'
   | 'ak47'
@@ -204,6 +219,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     killReward: 1500,
     category: 'Cuerpo a Cuerpo',
   },
+  stiletto: {
+    id: 'stiletto',
+    name: 'Estilete Italiano',
+    slot: 3,
+    price: 0,
+    damage: 64,
+    headshotMult: 1.95,
+    fireRate: 0.35,
+    reloadTime: 0,
+    magSize: 1,
+    reserveAmmo: 0,
+    auto: false,
+    spread: 0,
+    recoilKick: 0.032,
+    range: 3.35,
+    moveMult: 1.22,
+    killReward: 1500,
+    category: 'Cuerpo a Cuerpo',
+  },
   usp: {
     id: 'usp',
     name: 'USP-S',
@@ -316,6 +350,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoilKick: 0.085,
     range: 95,
     moveMult: 1.0,
+    killReward: 300,
+    category: 'Pistola',
+  },
+  r8: {
+    id: 'r8',
+    name: 'Revólver R8',
+    slot: 2,
+    price: 600,
+    damage: 82,
+    headshotMult: 2.5,
+    fireRate: 0.55,
+    reloadTime: 2.25,
+    magSize: 8,
+    reserveAmmo: 16,
+    auto: false,
+    spread: 0.005,
+    recoilKick: 0.095,
+    range: 105,
+    moveMult: 0.99,
     killReward: 300,
     category: 'Pistola',
   },
@@ -434,6 +487,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     killReward: 300,
     category: 'Subfusil',
   },
+  vector: {
+    id: 'vector',
+    name: 'Kriss Vector',
+    slot: 1,
+    price: 1650,
+    damage: 24,
+    headshotMult: 2.1,
+    fireRate: 0.056,
+    reloadTime: 1.9,
+    magSize: 33,
+    reserveAmmo: 132,
+    auto: true,
+    spread: 0.017,
+    recoilKick: 0.015,
+    range: 70,
+    moveMult: 1.05,
+    killReward: 600,
+    category: 'Subfusil',
+  },
   nova: {
     id: 'nova',
     name: 'Nova Escopeta',
@@ -471,6 +543,26 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     range: 30,
     moveMult: 0.96,
     pellets: 6,
+    killReward: 900,
+    category: 'Escopeta',
+  },
+  mag7: {
+    id: 'mag7',
+    name: 'MAG-7 Táctica',
+    slot: 1,
+    price: 1300,
+    damage: 23,
+    headshotMult: 1.85,
+    fireRate: 0.72,
+    reloadTime: 2.1,
+    magSize: 5,
+    reserveAmmo: 30,
+    auto: false,
+    spread: 0.068,
+    recoilKick: 0.105,
+    range: 33,
+    moveMult: 0.99,
+    pellets: 7,
     killReward: 900,
     category: 'Escopeta',
   },
@@ -761,22 +853,25 @@ export const GUN_GAME_ORDER: WeaponId[] = [
   'negev',
   'm249',
   'p90',
+  'vector',
   'mp7',
   'bizon',
   'mp5',
   'mac10',
   'xm1014',
+  'mag7',
   'nova',
   'scar20',
   'scout',
   'awp',
+  'r8',
   'deagle',
   'cz75',
   'dualies',
   'fiveseven',
   'usp',
   'glock',
-  'talon',
+  'stiletto',
 ];
 
 export type SkinRarity = 'Común' | 'Raro' | 'Épico' | 'Legendario' | 'Secreto';
@@ -800,7 +895,17 @@ export type SkinPattern =
   | 'howl'
   | 'marble_fade'
   | 'lore'
-  | 'cyrex';
+  | 'cyrex'
+  | 'cyber_hex'
+  | 'emerald_circuit'
+  | 'fade_holo'
+  | 'cobalt_gem'
+  | 'vip_imperial';
+
+export const VIP_DAILY_COINS = 500;
+export const VIP_WHATSAPP_NUMBER = '34663313220';
+export const VIP_WHATSAPP_MESSAGE = 'hola quiero comprar el VIP';
+export const VIP_WHATSAPP_URL = `https://wa.me/${VIP_WHATSAPP_NUMBER}?text=${encodeURIComponent(VIP_WHATSAPP_MESSAGE)}`;
 
 export interface WeaponSkin {
   id: string;
@@ -815,6 +920,7 @@ export interface WeaponSkin {
   roughness: number;
   emissive?: string;
   price: number;
+  vipOnly?: boolean;
 }
 
 export const RARITY_COLORS: Record<SkinRarity, string> = {
@@ -2183,7 +2289,273 @@ export const SKINS: WeaponSkin[] = [
     roughness: 0.56,
     price: 790,
   },
+
+  // --- New Weapons Default & Signature Skins (R8, Kriss Vector, MAG-7, Stiletto) ---
+  {
+    id: 'r8_default',
+    weaponId: 'r8',
+    name: 'Acero Cromado R8',
+    rarity: 'Común',
+    primaryColor: '#94A3B8',
+    secondaryColor: '#1E293B',
+    accentColor: '#475569',
+    pattern: 'solid',
+    metalness: 0.88,
+    roughness: 0.24,
+    price: 0,
+  },
+  {
+    id: 'vector_default',
+    weaponId: 'vector',
+    name: 'Polímero Táctico Vector',
+    rarity: 'Común',
+    primaryColor: '#1E242D',
+    secondaryColor: '#334155',
+    accentColor: '#0F172A',
+    pattern: 'solid',
+    metalness: 0.56,
+    roughness: 0.48,
+    price: 0,
+  },
+  {
+    id: 'mag7_default',
+    weaponId: 'mag7',
+    name: 'Acero Industrial MAG-7',
+    rarity: 'Común',
+    primaryColor: '#2B303A',
+    secondaryColor: '#1F2937',
+    accentColor: '#475569',
+    pattern: 'solid',
+    metalness: 0.65,
+    roughness: 0.46,
+    price: 0,
+  },
+  {
+    id: 'stiletto_default',
+    weaponId: 'stiletto',
+    name: 'Estilete | Acero Clásico',
+    rarity: 'Común',
+    primaryColor: '#CBD5E1',
+    secondaryColor: '#5C3A21',
+    accentColor: '#94A3B8',
+    pattern: 'solid',
+    metalness: 0.9,
+    roughness: 0.18,
+    price: 0,
+  },
+  {
+    id: 'r8_fade',
+    weaponId: 'r8',
+    name: 'Revólver R8 | Fade Holo',
+    rarity: 'Legendario',
+    primaryColor: '#A855F7',
+    secondaryColor: '#F59E0B',
+    accentColor: '#EC4899',
+    pattern: 'fade_holo',
+    metalness: 0.92,
+    roughness: 0.16,
+    price: 1180,
+  },
+  {
+    id: 'r8_crimson',
+    weaponId: 'r8',
+    name: 'Revólver R8 | Llama Carmesí',
+    rarity: 'Épico',
+    primaryColor: '#7F1D1D',
+    secondaryColor: '#EF4444',
+    accentColor: '#FACC15',
+    pattern: 'blaze',
+    metalness: 0.85,
+    roughness: 0.22,
+    price: 720,
+  },
+  {
+    id: 'vector_cyber',
+    weaponId: 'vector',
+    name: 'Vector | Hexágono Cyber',
+    rarity: 'Secreto',
+    primaryColor: '#090D16',
+    secondaryColor: '#06B6D4',
+    accentColor: '#EC4899',
+    pattern: 'cyber_hex',
+    metalness: 0.78,
+    roughness: 0.22,
+    emissive: '#083344',
+    price: 1850,
+  },
+  {
+    id: 'vector_asiimov',
+    weaponId: 'vector',
+    name: 'Vector | Asiimov Pro',
+    rarity: 'Legendario',
+    primaryColor: '#F8FAFC',
+    secondaryColor: '#F97316',
+    accentColor: '#0F172A',
+    pattern: 'asiimov',
+    metalness: 0.5,
+    roughness: 0.26,
+    price: 1190,
+  },
+  {
+    id: 'vector_emerald',
+    weaponId: 'vector',
+    name: 'Vector | Circuito Esmeralda',
+    rarity: 'Épico',
+    primaryColor: '#022C22',
+    secondaryColor: '#10B981',
+    accentColor: '#34D399',
+    pattern: 'emerald_circuit',
+    metalness: 0.72,
+    roughness: 0.24,
+    emissive: '#064e3b',
+    price: 760,
+  },
+  {
+    id: 'mag7_justice',
+    weaponId: 'mag7',
+    name: 'MAG-7 | Justicia Dorada',
+    rarity: 'Legendario',
+    primaryColor: '#1E293B',
+    secondaryColor: '#F59E0B',
+    accentColor: '#38BDF8',
+    pattern: 'dragon_lore',
+    metalness: 0.82,
+    roughness: 0.2,
+    price: 1100,
+  },
+  {
+    id: 'mag7_caution',
+    weaponId: 'mag7',
+    name: 'MAG-7 | Bulldozer Alerta',
+    rarity: 'Raro',
+    primaryColor: '#FACC15',
+    secondaryColor: '#18181B',
+    accentColor: '#F59E0B',
+    pattern: 'hazard',
+    metalness: 0.6,
+    roughness: 0.34,
+    price: 420,
+  },
+  {
+    id: 'stiletto_sapphire',
+    weaponId: 'stiletto',
+    name: 'Estilete | Gema Cobalto',
+    rarity: 'Secreto',
+    primaryColor: '#1D4ED8',
+    secondaryColor: '#38BDF8',
+    accentColor: '#E0F2FE',
+    pattern: 'cobalt_gem',
+    metalness: 0.96,
+    roughness: 0.12,
+    emissive: '#172554',
+    price: 2650,
+  },
+  {
+    id: 'stiletto_marble',
+    weaponId: 'stiletto',
+    name: 'Estilete | Fade Holográfico',
+    rarity: 'Secreto',
+    primaryColor: '#EF4444',
+    secondaryColor: '#FACC15',
+    accentColor: '#38BDF8',
+    pattern: 'fade_holo',
+    metalness: 0.96,
+    roughness: 0.12,
+    price: 2790,
+  },
+  {
+    id: 'stiletto_tiger',
+    weaponId: 'stiletto',
+    name: 'Estilete | Tiger Tooth',
+    rarity: 'Legendario',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#FDE047',
+    accentColor: '#78350F',
+    pattern: 'tiger_tooth',
+    metalness: 0.94,
+    roughness: 0.14,
+    price: 2150,
+  },
+  {
+    id: 'ak47_emerald_circuit',
+    weaponId: 'ak47',
+    name: 'AK-47 | Circuito Esmeralda',
+    rarity: 'Secreto',
+    primaryColor: '#022C22',
+    secondaryColor: '#10B981',
+    accentColor: '#FEF08A',
+    pattern: 'emerald_circuit',
+    metalness: 0.82,
+    roughness: 0.2,
+    emissive: '#064e3b',
+    price: 2300,
+  },
+  {
+    id: 'm4a1_cobalt_gem',
+    weaponId: 'm4a1',
+    name: 'M4A1-S | Blue Phosphor Gem',
+    rarity: 'Secreto',
+    primaryColor: '#1E3A8A',
+    secondaryColor: '#38BDF8',
+    accentColor: '#BAE6FD',
+    pattern: 'cobalt_gem',
+    metalness: 0.92,
+    roughness: 0.16,
+    emissive: '#172554',
+    price: 2380,
+  },
+  {
+    id: 'awp_cyber_hex',
+    weaponId: 'awp',
+    name: 'AWP | Hexágono Cyber',
+    rarity: 'Secreto',
+    primaryColor: '#0F172A',
+    secondaryColor: '#22D3EE',
+    accentColor: '#F43F5E',
+    pattern: 'cyber_hex',
+    metalness: 0.8,
+    roughness: 0.2,
+    emissive: '#083344',
+    price: 2650,
+  },
+  {
+    id: 'deagle_fade_holo',
+    weaponId: 'deagle',
+    name: 'Desert Eagle | Fade Holo',
+    rarity: 'Secreto',
+    primaryColor: '#9333EA',
+    secondaryColor: '#F59E0B',
+    accentColor: '#EC4899',
+    pattern: 'fade_holo',
+    metalness: 0.95,
+    roughness: 0.14,
+    price: 1920,
+  },
 ];
+
+export const CUSTOMIZABLE_WEAPON_IDS: WeaponId[] = (Object.keys(WEAPONS) as WeaponId[]).filter(
+  (wId) => wId !== 'he' && wId !== 'smoke' && wId !== 'flash'
+);
+
+export const VIP_EXCLUSIVE_SKINS: WeaponSkin[] = CUSTOMIZABLE_WEAPON_IDS.map((wId) => ({
+  id: `${wId}_vip_imperial`,
+  weaponId: wId,
+  name: 'Corona Imperial VIP',
+  rarity: 'Secreto',
+  primaryColor: '#130926',
+  secondaryColor: '#F59E0B',
+  accentColor: '#E879F9',
+  pattern: 'vip_imperial',
+  metalness: 0.94,
+  roughness: 0.14,
+  emissive: '#78350F',
+  price: 0,
+  vipOnly: true,
+}));
+
+SKINS.push(...VIP_EXCLUSIVE_SKINS);
+
+export const VIP_SKIN_IDS: string[] = VIP_EXCLUSIVE_SKINS.map((s) => s.id);
 
 export interface CrateDef {
   id: string;
@@ -2294,6 +2666,29 @@ export const CRATES: CrateDef[] = [
       'm9bayonet_emerald',
     ],
   },
+  {
+    id: 'crate_omega',
+    name: 'Caja Revolución Cyber',
+    description: 'Incluye Kriss Vector, Revólver R8, MAG-7, Estilete y acabados Holográficos y Circuito.',
+    price: 550,
+    accent: '#22D3EE',
+    poolSkinIds: [
+      'mag7_caution',
+      'r8_crimson',
+      'vector_emerald',
+      'mag7_justice',
+      'r8_fade',
+      'vector_asiimov',
+      'vector_cyber',
+      'ak47_emerald_circuit',
+      'm4a1_cobalt_gem',
+      'awp_cyber_hex',
+      'deagle_fade_holo',
+      'stiletto_tiger',
+      'stiletto_sapphire',
+      'stiletto_marble',
+    ],
+  },
 ];
 
 export interface RankTier {
@@ -2307,15 +2702,27 @@ export interface RankTier {
 
 export const RANKS: RankTier[] = [
   { id: 'bronze_1', name: 'Bronce I', minMmr: 0, color: '#B45309', rewardCoins: 150 },
-  { id: 'bronze_2', name: 'Bronce II', minMmr: 500, color: '#D97706', rewardCoins: 200 },
-  { id: 'silver_1', name: 'Plata I', minMmr: 800, color: '#94A3B8', rewardCoins: 300, rewardSkinId: 'mp5_neon' },
-  { id: 'silver_elite', name: 'Plata Élite', minMmr: 1100, color: '#CBD5E1', rewardCoins: 400 },
-  { id: 'gold_1', name: 'Oro I', minMmr: 1400, color: '#FACC15', rewardCoins: 550, rewardSkinId: 'm4a1_hazard' },
-  { id: 'gold_master', name: 'Oro Maestro', minMmr: 1700, color: '#F59E0B', rewardCoins: 700 },
-  { id: 'platinum', name: 'Platino', minMmr: 2000, color: '#38BDF8', rewardCoins: 900, rewardSkinId: 'ak47_redline' },
-  { id: 'diamond', name: 'Diamante', minMmr: 2400, color: '#818CF8', rewardCoins: 1200, rewardSkinId: 'awp_asiimov' },
-  { id: 'master_cube', name: 'Maestro Cubo', minMmr: 2800, color: '#C084FC', rewardCoins: 1600, rewardSkinId: 'knife_crimson' },
-  { id: 'global_elite', name: 'Élite Global', minMmr: 3300, color: '#EF4444', rewardCoins: 2500, rewardSkinId: 'awp_dragon_lore' },
+  { id: 'bronze_2', name: 'Bronce II', minMmr: 150, color: '#D97706', rewardCoins: 200 },
+  { id: 'bronze_3', name: 'Bronce III', minMmr: 300, color: '#F59E0B', rewardCoins: 250 },
+  { id: 'bronze_elite', name: 'Bronce Élite', minMmr: 450, color: '#FB923C', rewardCoins: 300 },
+  { id: 'silver_1', name: 'Plata I', minMmr: 600, color: '#94A3B8', rewardCoins: 350, rewardSkinId: 'mp5_neon' },
+  { id: 'silver_2', name: 'Plata II', minMmr: 800, color: '#CBD5E1', rewardCoins: 420 },
+  { id: 'silver_elite', name: 'Plata III Élite', minMmr: 1000, color: '#E2E8F0', rewardCoins: 500 },
+  { id: 'gold_1', name: 'Oro I', minMmr: 1250, color: '#FACC15', rewardCoins: 600, rewardSkinId: 'm4a1_hazard' },
+  { id: 'gold_2', name: 'Oro II', minMmr: 1500, color: '#EAB308', rewardCoins: 700 },
+  { id: 'gold_3', name: 'Oro III', minMmr: 1750, color: '#F59E0B', rewardCoins: 800 },
+  { id: 'gold_master', name: 'Oro Maestro', minMmr: 2000, color: '#FBBF24', rewardCoins: 920 },
+  { id: 'platinum_1', name: 'Platino I', minMmr: 2300, color: '#38BDF8', rewardCoins: 1050, rewardSkinId: 'ak47_redline' },
+  { id: 'platinum_2', name: 'Platino II', minMmr: 2600, color: '#0EA5E9', rewardCoins: 1200 },
+  { id: 'platinum_3', name: 'Platino III', minMmr: 2900, color: '#22D3EE', rewardCoins: 1350 },
+  { id: 'emerald_1', name: 'Esmeralda I', minMmr: 3200, color: '#10B981', rewardCoins: 1500, rewardSkinId: 'vector_cyber' },
+  { id: 'emerald_2', name: 'Esmeralda II', minMmr: 3500, color: '#34D399', rewardCoins: 1700 },
+  { id: 'diamond', name: 'Diamante I', minMmr: 3850, color: '#818CF8', rewardCoins: 1950, rewardSkinId: 'awp_asiimov' },
+  { id: 'diamond_2', name: 'Diamante II', minMmr: 4200, color: '#6366F1', rewardCoins: 2200, rewardSkinId: 'deagle_fade_holo' },
+  { id: 'master_cube', name: 'Maestro Cubo', minMmr: 4600, color: '#C084FC', rewardCoins: 2500, rewardSkinId: 'knife_crimson' },
+  { id: 'grand_master', name: 'Gran Maestro', minMmr: 5050, color: '#E879F9', rewardCoins: 3000, rewardSkinId: 'stiletto_sapphire' },
+  { id: 'legend_voxel', name: 'Leyenda Voxel', minMmr: 5500, color: '#FB7185', rewardCoins: 3600, rewardSkinId: 'm4a1_cobalt_gem' },
+  { id: 'global_elite', name: 'Élite Global', minMmr: 6000, color: '#EF4444', rewardCoins: 5000, rewardSkinId: 'awp_dragon_lore' },
 ];
 
 export function getRankForMmr(mmr: number): RankTier {
@@ -2373,6 +2780,9 @@ export interface VoxelBlock {
     | 'moss_stone'
     | 'grass_turf'
     | 'steel_yellow'
+    | 'marble'
+    | 'ramp_metal'
+    | 'glass_wall'
     | 'floor_sand'
     | 'floor_concrete'
     | 'floor_cobble'
@@ -2399,87 +2809,209 @@ export interface MapDef {
   waypoints: Array<{ x: number; z: number }>;
 }
 
-export const MAPS: Record<MapId, MapDef> = {
+function enlargeMap(def: MapDef, scale = 1.5): MapDef {
+  const r = (n: number) => Number((n * scale).toFixed(2));
+  return {
+    ...def,
+    bounds: {
+      minX: r(def.bounds.minX),
+      maxX: r(def.bounds.maxX),
+      minZ: r(def.bounds.minZ),
+      maxZ: r(def.bounds.maxZ),
+    },
+    spawnsCT: def.spawnsCT.map((s) => ({ ...s, x: r(s.x), z: r(s.z) })),
+    spawnsT: def.spawnsT.map((s) => ({ ...s, x: r(s.x), z: r(s.z) })),
+    siteA: { ...def.siteA, x: r(def.siteA.x), z: r(def.siteA.z), radius: Number((def.siteA.radius * 1.35).toFixed(2)) },
+    siteB: { ...def.siteB, x: r(def.siteB.x), z: r(def.siteB.z), radius: Number((def.siteB.radius * 1.35).toFixed(2)) },
+    waypoints: def.waypoints.map((w) => ({ x: r(w.x), z: r(w.z) })),
+    blocks: def.blocks.map((b) => ({
+      ...b,
+      x: r(b.x),
+      z: r(b.z),
+      w: r(b.w),
+      d: r(b.d),
+    })),
+  };
+}
+
+const BASE_MAPS: Record<MapId, MapDef> = {
   dust2: {
     id: 'dust2',
     name: 'VoxDust II',
-    subtitle: 'Desierto Clásico · Bombas A y B',
+    subtitle: 'Desierto Asimétrico · Larga A, Pasarela y Túneles B',
     skyColor: '#D6B88D',
     fogColor: '#D6B88D',
     ambientColor: '#93C5FD',
     sunColor: '#FFF3D1',
-    bounds: { minX: -36, maxX: 36, minZ: -42, maxZ: 42 },
+    bounds: { minX: -40, maxX: 40, minZ: -44, maxZ: 44 },
     floorMaterial: 'floor_sand',
     spawnsCT: [
-      { x: 4, y: 0, z: -34, yaw: Math.PI },
-      { x: 0, y: 0, z: -36, yaw: Math.PI },
-      { x: -4, y: 0, z: -34, yaw: Math.PI },
-      { x: 8, y: 0, z: -35, yaw: Math.PI },
-      { x: -8, y: 0, z: -35, yaw: Math.PI },
+      { x: 2, y: 0, z: -36, yaw: Math.PI },
+      { x: -3, y: 0, z: -36, yaw: Math.PI },
+      { x: 7, y: 0, z: -36, yaw: Math.PI },
+      { x: -7, y: 0, z: -34, yaw: Math.PI },
+      { x: 11, y: 0, z: -34, yaw: Math.PI },
     ],
     spawnsT: [
-      { x: 0, y: 0, z: 34, yaw: 0 },
-      { x: -4, y: 0, z: 35, yaw: 0 },
-      { x: 4, y: 0, z: 35, yaw: 0 },
-      { x: -8, y: 0, z: 34, yaw: 0 },
-      { x: 8, y: 0, z: 34, yaw: 0 },
+      { x: 0, y: 0, z: 36, yaw: 0 },
+      { x: -5, y: 0, z: 36, yaw: 0 },
+      { x: 5, y: 0, z: 36, yaw: 0 },
+      { x: -10, y: 0, z: 34, yaw: 0 },
+      { x: 10, y: 0, z: 34, yaw: 0 },
     ],
-    siteA: { x: 24, y: 0, z: -26, radius: 5.5 },
-    siteB: { x: -24, y: 0, z: -26, radius: 5.5 },
+    siteA: { x: 26, y: 0, z: -26, radius: 5.8 },
+    siteB: { x: -26, y: 0, z: -24, radius: 5.8 },
     waypoints: [
-      { x: 0, z: 22 },
-      { x: 0, z: 0 },
-      { x: 22, z: 18 },
-      { x: 24, z: -8 },
-      { x: 24, z: -26 },
-      { x: -22, z: 16 },
-      { x: -24, z: -6 },
-      { x: -24, z: -26 },
-      { x: 0, z: -28 },
+      { x: 0, z: 24 },
+      { x: 0, z: 6 },
+      { x: 0, z: -14 },
+      { x: 10, z: -10 },
+      { x: 28, z: 14 },
+      { x: 29, z: -6 },
+      { x: 26, z: -26 },
+      { x: -28, z: 12 },
+      { x: -27, z: -8 },
+      { x: -26, z: -24 },
+      { x: 0, z: -30 },
     ],
     blocks: [
-      { x: 0, y: 3, z: -42.5, w: 74, h: 6, d: 2, material: 'sandstone' },
-      { x: 0, y: 3, z: 42.5, w: 74, h: 6, d: 2, material: 'sandstone' },
-      { x: -36.5, y: 3, z: 0, w: 2, h: 6, d: 86, material: 'sandstone' },
-      { x: 36.5, y: 3, z: 0, w: 2, h: 6, d: 86, material: 'sandstone' },
-      { x: -11, y: 2.5, z: 8, w: 8, h: 5, d: 22, material: 'sandstone' },
-      { x: 11, y: 2.5, z: 8, w: 8, h: 5, d: 22, material: 'sandstone' },
-      { x: -3.2, y: 2.2, z: -2, w: 3.5, h: 4.4, d: 1.5, material: 'crate' },
-      { x: 3.2, y: 2.2, z: -2, w: 3.5, h: 4.4, d: 1.5, material: 'crate' },
-      { x: 0, y: 5.2, z: -2, w: 12, h: 1.6, d: 2, material: 'sandstone' },
-      { x: -8, y: 1.5, z: 26, w: 4, h: 3, d: 4, material: 'sandstone' },
-      { x: 8, y: 1.5, z: 26, w: 4, h: 3, d: 4, material: 'sandstone' },
-      { x: 0, y: 1, z: 18, w: 3, h: 2, d: 2, material: 'crate' },
-      { x: 24, y: 2.5, z: 12, w: 10, h: 5, d: 2, material: 'sandstone' },
-      { x: 16, y: 2.5, z: -12, w: 4, h: 5, d: 14, material: 'sandstone' },
-      { x: 28, y: 1.1, z: 2, w: 3, h: 2.2, d: 3, material: 'crate' },
-      { x: 21, y: 1.0, z: -16, w: 2.5, h: 2, d: 2.5, material: 'crate' },
-      { x: 24, y: 0.4, z: -26, w: 10, h: 0.8, d: 10, material: 'sandstone' },
-      { x: 22, y: 1.8, z: -25, w: 2.4, h: 2.2, d: 2.4, material: 'crate' },
-      { x: 26.5, y: 1.8, z: -28, w: 2.4, h: 2.2, d: 2.4, material: 'crate' },
-      { x: 19, y: 0.25, z: -26, w: 2, h: 0.5, d: 4, material: 'sandstone' },
-      { x: -16, y: 2.5, z: -12, w: 4, h: 5, d: 14, material: 'sandstone' },
-      { x: -25, y: 2.5, z: 12, w: 10, h: 5, d: 2, material: 'sandstone' },
-      { x: -24, y: 0.4, z: -26, w: 10, h: 0.8, d: 10, material: 'sandstone' },
-      { x: -22, y: 1.8, z: -25, w: 2.4, h: 2.2, d: 2.4, material: 'crate' },
-      { x: -27, y: 1.8, z: -28, w: 2.4, h: 2.2, d: 2.4, material: 'crate' },
-      { x: -28, y: 1.1, z: -4, w: 3, h: 2.2, d: 3, material: 'crate' },
-      { x: 0, y: 1.1, z: -22, w: 4, h: 2.2, d: 2.5, material: 'crate' },
-      { x: -10, y: 2.5, z: -28, w: 3, h: 5, d: 8, material: 'sandstone' },
-      { x: 10, y: 2.5, z: -28, w: 3, h: 5, d: 8, material: 'sandstone' },
+      // Outer asymmetrical desert walls (carves corner cutouts so map isn't an empty box)
+      { x: 0, y: 3.5, z: -44.5, w: 82, h: 7, d: 2, material: 'sandstone' },
+      { x: 0, y: 3.5, z: 44.5, w: 82, h: 7, d: 2, material: 'sandstone' },
+      { x: -40.5, y: 3.5, z: 0, w: 2, h: 7, d: 90, material: 'sandstone' },
+      { x: 40.5, y: 3.5, z: 0, w: 2, h: 7, d: 90, material: 'sandstone' },
+      { x: -35, y: 3.5, z: 36, w: 10, h: 7, d: 16, material: 'sandstone' },
+      { x: 35, y: 3.5, z: 36, w: 10, h: 7, d: 16, material: 'sandstone' },
+
+      // Mid buildings framing the central corridor + Wooden Double Doors
+      { x: -12, y: 3, z: 10, w: 7, h: 6, d: 24, material: 'sandstone' },
+      { x: 14, y: 3, z: 12, w: 7, h: 6, d: 20, material: 'sandstone' },
+      { x: -4.2, y: 2.2, z: -4, w: 4, h: 4.4, d: 1.4, material: 'wood_dark' },
+      { x: 4.2, y: 2.2, z: -4, w: 4, h: 4.4, d: 1.4, material: 'wood_dark' },
+      { x: 0, y: 5.3, z: -4, w: 14, h: 1.8, d: 2, material: 'sandstone' },
+
+      // Elevated Short A Catwalk (top = 2.2m) + 0.55m staircase from Mid
+      { x: 9, y: 0.275, z: 2, w: 4, h: 0.55, d: 2.2, material: 'sandstone' },
+      { x: 9, y: 0.55, z: -0.2, w: 4, h: 1.1, d: 2.2, material: 'sandstone' },
+      { x: 9, y: 0.825, z: -2.4, w: 4, h: 1.65, d: 2.2, material: 'sandstone' },
+      { x: 11, y: 1.1, z: -9, w: 8, h: 2.2, d: 11, material: 'sandstone' },
+      { x: 17.5, y: 1.1, z: -13, w: 6, h: 2.2, d: 4.5, material: 'sandstone' },
+      { x: 12, y: 2.75, z: -13.8, w: 5, h: 1.1, d: 0.9, material: 'crate' },
+
+      // A Long Street & Pit Cover
+      { x: 24, y: 3, z: 14, w: 6, h: 6, d: 2.5, material: 'sandstone' },
+      { x: 32, y: 1.2, z: 2, w: 3.2, h: 2.4, d: 3.2, material: 'crate' },
+      { x: 25, y: 1.1, z: -12, w: 2.8, h: 2.2, d: 2.8, material: 'crate' },
+
+      // Site A Raised Goose Corner & Plant Cover
+      { x: 26, y: 0.275, z: -20, w: 4, h: 0.55, d: 2, material: 'sandstone' },
+      { x: 26, y: 0.55, z: -26, w: 12, h: 1.1, d: 10, material: 'sandstone' },
+      { x: 24, y: 2.1, z: -25, w: 2.4, h: 2.0, d: 2.4, material: 'crate' },
+      { x: 29, y: 2.1, z: -28, w: 2.6, h: 2.0, d: 2.6, material: 'crate' },
+
+      // B Tunnels & B Site Courtyard
+      { x: -24, y: 3, z: 12, w: 10, h: 6, d: 2.5, material: 'brick' },
+      { x: -18, y: 3, z: -12, w: 4.5, h: 6, d: 16, material: 'sandstone' },
+      { x: -32, y: 1.2, z: -4, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: -26, y: 1.2, z: -23, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: -31, y: 1.5, z: -29, w: 4, h: 3.0, d: 3, material: 'crate' },
+      { x: 0, y: 1.1, z: -24, w: 5, h: 2.2, d: 2.5, material: 'crate' },
+      { x: -7, y: 1.2, z: 25, w: 3.5, h: 2.4, d: 3.5, material: 'crate' },
+      { x: 7, y: 1.2, z: 25, w: 3.5, h: 2.4, d: 3.5, material: 'crate' },
     ],
   },
 
   mirage: {
     id: 'mirage',
     name: 'VoxMirage',
-    subtitle: 'Palacio y Mercado · Rampa A y Apartamentos B',
+    subtitle: 'Palacio, Ventana Mid y Apartamentos · Multi-Nivel',
     skyColor: '#E5B98A',
     fogColor: '#E5B98A',
     ambientColor: '#FDE68A',
     sunColor: '#FFF7ED',
-    bounds: { minX: -36, maxX: 36, minZ: -40, maxZ: 40 },
+    bounds: { minX: -38, maxX: 38, minZ: -42, maxZ: 42 },
     floorMaterial: 'floor_sand',
+    spawnsCT: [
+      { x: 0, y: 0, z: -35, yaw: Math.PI },
+      { x: -5, y: 0, z: -35, yaw: Math.PI },
+      { x: 5, y: 0, z: -35, yaw: Math.PI },
+      { x: -10, y: 0, z: -33, yaw: Math.PI },
+      { x: 10, y: 0, z: -33, yaw: Math.PI },
+    ],
+    spawnsT: [
+      { x: 0, y: 0, z: 35, yaw: 0 },
+      { x: -5, y: 0, z: 35, yaw: 0 },
+      { x: 5, y: 0, z: 35, yaw: 0 },
+      { x: -10, y: 0, z: 33, yaw: 0 },
+      { x: 10, y: 0, z: 33, yaw: 0 },
+    ],
+    siteA: { x: 23, y: 0, z: -19, radius: 5.6 },
+    siteB: { x: -23, y: 0, z: -19, radius: 5.6 },
+    waypoints: [
+      { x: 0, z: 24 },
+      { x: 0, z: 4 },
+      { x: 22, z: 18 },
+      { x: 23, z: -4 },
+      { x: 23, z: -19 },
+      { x: -22, z: 18 },
+      { x: -23, z: -4 },
+      { x: -23, z: -19 },
+      { x: 0, z: -29 },
+    ],
+    blocks: [
+      // Octagonal Palace Courtyard perimeter
+      { x: 0, y: 3.5, z: -42.5, w: 78, h: 7, d: 2, material: 'terracotta' },
+      { x: 0, y: 3.5, z: 42.5, w: 78, h: 7, d: 2, material: 'terracotta' },
+      { x: -38.5, y: 3.5, z: 0, w: 2, h: 7, d: 86, material: 'terracotta' },
+      { x: 38.5, y: 3.5, z: 0, w: 2, h: 7, d: 86, material: 'terracotta' },
+      { x: -33, y: 3.5, z: -36, w: 12, h: 7, d: 12, material: 'terracotta' },
+      { x: 33, y: 3.5, z: -36, w: 12, h: 7, d: 12, material: 'terracotta' },
+
+      // Mid Connector Walls & CT Sniper Window Perch (top = 2.2m)
+      { x: -11, y: 3, z: 0, w: 5, h: 6, d: 20, material: 'terracotta' },
+      { x: 11, y: 3, z: 0, w: 5, h: 6, d: 20, material: 'terracotta' },
+      { x: 0, y: 1.1, z: 7, w: 4.2, h: 2.2, d: 3.2, material: 'crate' },
+      { x: 0, y: 0.275, z: -27, w: 4, h: 0.55, d: 1.8, material: 'terracotta' },
+      { x: 0, y: 0.55, z: -25.2, w: 4, h: 1.1, d: 1.8, material: 'terracotta' },
+      { x: 0, y: 0.825, z: -23.4, w: 4, h: 1.65, d: 1.8, material: 'terracotta' },
+      { x: 0, y: 1.1, z: -19.5, w: 8, h: 2.2, d: 6, material: 'terracotta' },
+      { x: 0, y: 2.7, z: -16.8, w: 8, h: 1.0, d: 1.0, material: 'marble' },
+
+      // East A Palace Balcony (top = 2.2m) + Stairs from T side
+      { x: 31, y: 0.275, z: 12, w: 4.5, h: 0.55, d: 2, material: 'terracotta' },
+      { x: 31, y: 0.55, z: 10, w: 4.5, h: 1.1, d: 2, material: 'terracotta' },
+      { x: 31, y: 0.825, z: 8, w: 4.5, h: 1.65, d: 2, material: 'terracotta' },
+      { x: 32, y: 1.1, z: 0, w: 8, h: 2.2, d: 14, material: 'marble' },
+      { x: 28.4, y: 2.7, z: -3, w: 0.9, h: 1.0, d: 6, material: 'marble' },
+
+      // Site A Triple Box & Firebox
+      { x: 22, y: 1.3, z: -15, w: 2.8, h: 2.6, d: 2.8, material: 'crate' },
+      { x: 27, y: 1.3, z: -22, w: 2.8, h: 2.6, d: 2.8, material: 'crate' },
+      { x: 27, y: 3.4, z: -22, w: 2.2, h: 1.6, d: 2.2, material: 'crate' },
+
+      // West B Apartments Elevated Gallery (top = 2.2m) with glass balcony
+      { x: -31, y: 0.275, z: 12, w: 4.5, h: 0.55, d: 2, material: 'terracotta' },
+      { x: -31, y: 0.55, z: 10, w: 4.5, h: 1.1, d: 2, material: 'terracotta' },
+      { x: -31, y: 0.825, z: 8, w: 4.5, h: 1.65, d: 2, material: 'terracotta' },
+      { x: -32, y: 1.1, z: -1, w: 8, h: 2.2, d: 16, material: 'wood_dark' },
+      { x: -28.3, y: 3.1, z: -4, w: 0.6, h: 1.8, d: 8, material: 'glass_wall' },
+      { x: -22, y: 1.3, z: -15, w: 2.8, h: 2.6, d: 2.8, material: 'crate' },
+      { x: -27, y: 1.5, z: -24, w: 5.5, h: 3.0, d: 3.2, material: 'wood_dark' },
+      { x: -5, y: 1.0, z: 20, w: 2.5, h: 2.0, d: 2.5, material: 'crate' },
+      { x: 5, y: 1.0, z: 20, w: 2.5, h: 2.0, d: 2.5, material: 'crate' },
+    ],
+  },
+
+  inferno: {
+    id: 'inferno',
+    name: 'CuboInferno',
+    subtitle: 'Pueblo Europeo · Banana Estrecha, Arcos y Balcón A',
+    skyColor: '#93C5FD',
+    fogColor: '#CBD5E1',
+    ambientColor: '#FEF3C7',
+    sunColor: '#FFFBEB',
+    bounds: { minX: -32, maxX: 32, minZ: -40, maxZ: 40 },
+    floorMaterial: 'floor_cobble',
     spawnsCT: [
       { x: 0, y: 0, z: -34, yaw: Math.PI },
       { x: -5, y: 0, z: -34, yaw: Math.PI },
@@ -2494,339 +3026,323 @@ export const MAPS: Record<MapId, MapDef> = {
       { x: -9, y: 0, z: 32, yaw: 0 },
       { x: 9, y: 0, z: 32, yaw: 0 },
     ],
-    siteA: { x: 22, y: 0, z: -18, radius: 5.5 },
-    siteB: { x: -22, y: 0, z: -18, radius: 5.5 },
+    siteA: { x: 20, y: 0, z: -20, radius: 5.2 },
+    siteB: { x: -20, y: 0, z: -20, radius: 5.2 },
     waypoints: [
       { x: 0, z: 22 },
-      { x: 0, z: 4 },
-      { x: 0, z: -16 },
-      { x: 20, z: 16 },
-      { x: 22, z: -4 },
-      { x: 22, z: -18 },
-      { x: -20, z: 16 },
-      { x: -22, z: -4 },
-      { x: -22, z: -18 },
-    ],
-    blocks: [
-      { x: 0, y: 3.5, z: -40.5, w: 74, h: 7, d: 2, material: 'terracotta' },
-      { x: 0, y: 3.5, z: 40.5, w: 74, h: 7, d: 2, material: 'terracotta' },
-      { x: -36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'terracotta' },
-      { x: 36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'terracotta' },
-
-      // Center Mid Boxes & Window Sniper Perch
-      { x: 0, y: 1.1, z: 6, w: 4, h: 2.2, d: 3.2, material: 'crate' },
-      { x: 0, y: 1.1, z: -22, w: 10, h: 2.2, d: 2.5, material: 'terracotta' },
-      { x: -9, y: 2.8, z: 0, w: 4, h: 5.6, d: 18, material: 'terracotta' },
-      { x: 9, y: 2.8, z: 0, w: 4, h: 5.6, d: 18, material: 'terracotta' },
-
-      // Bombsite A (Triple Box, Stairs, Ticket)
-      { x: 22, y: 1.3, z: -14, w: 2.6, h: 2.6, d: 2.6, material: 'crate' },
-      { x: 26, y: 1.3, z: -20, w: 2.6, h: 2.6, d: 2.6, material: 'crate' },
-      { x: 26, y: 3.3, z: -20, w: 2.2, h: 1.6, d: 2.2, material: 'crate' },
-      { x: 16, y: 1.8, z: -26, w: 6, h: 3.6, d: 3, material: 'terracotta' },
-      { x: 28, y: 2.6, z: 8, w: 8, h: 5.2, d: 2.5, material: 'terracotta' },
-
-      // Bombsite B (Market Van & Pillars)
-      { x: -22, y: 1.3, z: -14, w: 2.6, h: 2.6, d: 2.6, material: 'crate' },
-      { x: -27, y: 1.5, z: -22, w: 5, h: 3, d: 3, material: 'wood_dark' },
-      { x: -16, y: 2.6, z: -26, w: 5, h: 5.2, d: 3, material: 'terracotta' },
-      { x: -28, y: 2.6, z: 8, w: 8, h: 5.2, d: 2.5, material: 'terracotta' },
-
-      // Connector crates
-      { x: -5, y: 1.0, z: 18, w: 2.4, h: 2.0, d: 2.4, material: 'crate' },
-      { x: 5, y: 1.0, z: 18, w: 2.4, h: 2.0, d: 2.4, material: 'crate' },
-    ],
-  },
-
-  inferno: {
-    id: 'inferno',
-    name: 'CuboInferno',
-    subtitle: 'Callejón Europeo · Banana y Arcos de Ladrillo',
-    skyColor: '#93C5FD',
-    fogColor: '#CBD5E1',
-    ambientColor: '#FEF3C7',
-    sunColor: '#FFFBEB',
-    bounds: { minX: -34, maxX: 34, minZ: -38, maxZ: 38 },
-    floorMaterial: 'floor_cobble',
-    spawnsCT: [
-      { x: 0, y: 0, z: -32, yaw: Math.PI },
-      { x: -5, y: 0, z: -32, yaw: Math.PI },
-      { x: 5, y: 0, z: -32, yaw: Math.PI },
-      { x: -10, y: 0, z: -30, yaw: Math.PI },
-      { x: 10, y: 0, z: -30, yaw: Math.PI },
-    ],
-    spawnsT: [
-      { x: 0, y: 0, z: 32, yaw: 0 },
-      { x: -5, y: 0, z: 32, yaw: 0 },
-      { x: 5, y: 0, z: 32, yaw: 0 },
-      { x: -10, y: 0, z: 30, yaw: 0 },
-      { x: 10, y: 0, z: 30, yaw: 0 },
-    ],
-    siteA: { x: 20, y: 0, z: -18, radius: 5.2 },
-    siteB: { x: -20, y: 0, z: -18, radius: 5.2 },
-    waypoints: [
-      { x: 0, z: 20 },
-      { x: 0, z: 0 },
+      { x: 0, z: 2 },
       { x: 18, z: 14 },
       { x: 20, z: -6 },
-      { x: 20, z: -18 },
-      { x: -18, z: 14 },
+      { x: 20, z: -20 },
+      { x: -19, z: 14 },
       { x: -20, z: -6 },
-      { x: -20, z: -18 },
+      { x: -20, z: -20 },
     ],
     blocks: [
-      { x: 0, y: 3.5, z: -38.5, w: 70, h: 7, d: 2, material: 'brick' },
-      { x: 0, y: 3.5, z: 38.5, w: 70, h: 7, d: 2, material: 'brick' },
-      { x: -34.5, y: 3.5, z: 0, w: 2, h: 7, d: 78, material: 'brick' },
-      { x: 34.5, y: 3.5, z: 0, w: 2, h: 7, d: 78, material: 'brick' },
+      // Tight claustrophobic brick alley perimeter
+      { x: 0, y: 3.8, z: -40.5, w: 66, h: 7.6, d: 2, material: 'brick' },
+      { x: 0, y: 3.8, z: 40.5, w: 66, h: 7.6, d: 2, material: 'brick' },
+      { x: -32.5, y: 3.8, z: 0, w: 2, h: 7.6, d: 82, material: 'brick' },
+      { x: 32.5, y: 3.8, z: 0, w: 2, h: 7.6, d: 82, material: 'brick' },
+      { x: -27, y: 3.8, z: 20, w: 9, h: 7.6, d: 10, material: 'brick' },
+      { x: 27, y: 3.8, z: 20, w: 9, h: 7.6, d: 10, material: 'brick' },
 
-      // Mid Archway & Hay/Barrels
-      { x: -8, y: 2.8, z: 0, w: 5, h: 5.6, d: 20, material: 'brick' },
-      { x: 8, y: 2.8, z: 0, w: 5, h: 5.6, d: 20, material: 'brick' },
-      { x: 0, y: 5.2, z: -8, w: 12, h: 1.6, d: 2.5, material: 'brick' },
-      { x: 0, y: 1.0, z: 10, w: 3, h: 2.0, d: 2.5, material: 'wood_dark' },
+      // Narrow Mid Archway & Hay Cart
+      { x: -9, y: 3.2, z: -2, w: 6, h: 6.4, d: 22, material: 'brick' },
+      { x: 9, y: 3.2, z: -2, w: 6, h: 6.4, d: 22, material: 'brick' },
+      { x: 0, y: 5.6, z: -9, w: 12, h: 2.0, d: 3, material: 'brick' },
+      { x: 0, y: 1.0, z: 11, w: 3.2, h: 2.0, d: 2.5, material: 'wood_dark' },
 
-      // Banana (Left corridor) cover
-      { x: -22, y: 1.2, z: 14, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
-      { x: -18, y: 1.1, z: 4, w: 2.5, h: 2.2, d: 2.5, material: 'crate' },
-      { x: -20, y: 0.9, z: -18, w: 4, h: 1.8, d: 4, material: 'cobble' },
-      { x: -24, y: 1.5, z: -24, w: 2.6, h: 3.0, d: 2.6, material: 'crate' },
+      // West Banana Corridor Half-Wall & Fountain at B
+      { x: -21, y: 1.2, z: 8, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
+      { x: -16, y: 1.1, z: 0, w: 2.6, h: 2.2, d: 2.6, material: 'crate' },
+      { x: -20, y: 0.7, z: -20, w: 4.5, h: 1.4, d: 4.5, material: 'cobble' },
+      { x: -25, y: 1.5, z: -27, w: 2.8, h: 3.0, d: 2.8, material: 'crate' },
 
-      // Apps / Site A cover
-      { x: 22, y: 1.2, z: 14, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: 18, y: 1.1, z: 4, w: 2.5, h: 2.2, d: 2.5, material: 'wood_dark' },
-      { x: 20, y: 1.3, z: -16, w: 3, h: 2.6, d: 3, material: 'crate' },
-      { x: 25, y: 1.3, z: -22, w: 3, h: 2.6, d: 3, material: 'wood_dark' },
-      { x: 0, y: 1.2, z: -20, w: 5, h: 2.4, d: 2.5, material: 'cobble' },
+      // East Apts Raised Balcony (top = 1.65m) overlooking A
+      { x: 25, y: 0.275, z: 6, w: 4, h: 0.55, d: 2, material: 'cobble' },
+      { x: 25, y: 0.55, z: 4, w: 4, h: 1.1, d: 2, material: 'cobble' },
+      { x: 25.5, y: 0.825, z: -2, w: 6, h: 1.65, d: 10, material: 'wood_dark' },
+      { x: 22.8, y: 2.15, z: -4, w: 0.7, h: 1.0, d: 5, material: 'cobble' },
+      { x: 19, y: 1.2, z: -18, w: 2.8, h: 2.4, d: 2.8, material: 'crate' },
+      { x: 25, y: 1.3, z: -26, w: 3, h: 2.6, d: 3, material: 'wood_dark' },
+      { x: 0, y: 1.1, z: -24, w: 5, h: 2.2, d: 2.4, material: 'cobble' },
     ],
   },
 
   iceworld: {
     id: 'iceworld',
     name: 'Fy_CuboIce',
-    subtitle: 'Arena Glacial · Combate Simétrico Ultra Rápido',
+    subtitle: 'Arena Octagonal Glacial · Torre de Cristal Central',
     skyColor: '#BAE6FD',
     fogColor: '#E0F2FE',
     ambientColor: '#E0F2FE',
     sunColor: '#FFFFFF',
-    bounds: { minX: -26, maxX: 26, minZ: -30, maxZ: 30 },
+    bounds: { minX: -28, maxX: 28, minZ: -28, maxZ: 28 },
     floorMaterial: 'floor_snow',
     spawnsCT: [
-      { x: 0, y: 0, z: -24, yaw: Math.PI },
-      { x: -8, y: 0, z: -24, yaw: Math.PI },
-      { x: 8, y: 0, z: -24, yaw: Math.PI },
-      { x: -16, y: 0, z: -24, yaw: Math.PI },
-      { x: 16, y: 0, z: -24, yaw: Math.PI },
+      { x: 0, y: 0, z: -22, yaw: Math.PI },
+      { x: -7, y: 0, z: -22, yaw: Math.PI },
+      { x: 7, y: 0, z: -22, yaw: Math.PI },
+      { x: -13, y: 0, z: -20, yaw: Math.PI },
+      { x: 13, y: 0, z: -20, yaw: Math.PI },
     ],
     spawnsT: [
-      { x: 0, y: 0, z: 24, yaw: 0 },
-      { x: -8, y: 0, z: 24, yaw: 0 },
-      { x: 8, y: 0, z: 24, yaw: 0 },
-      { x: -16, y: 0, z: 24, yaw: 0 },
-      { x: 16, y: 0, z: 24, yaw: 0 },
+      { x: 0, y: 0, z: 22, yaw: 0 },
+      { x: -7, y: 0, z: 22, yaw: 0 },
+      { x: 7, y: 0, z: 22, yaw: 0 },
+      { x: -13, y: 0, z: 20, yaw: 0 },
+      { x: 13, y: 0, z: 20, yaw: 0 },
     ],
-    siteA: { x: 14, y: 0, z: 0, radius: 5 },
-    siteB: { x: -14, y: 0, z: 0, radius: 5 },
+    siteA: { x: 15, y: 0, z: 0, radius: 5 },
+    siteB: { x: -15, y: 0, z: 0, radius: 5 },
     waypoints: [
-      { x: 0, z: 12 },
+      { x: 0, z: 14 },
       { x: 0, z: 0 },
-      { x: 0, z: -12 },
-      { x: 14, z: 12 },
-      { x: 14, z: 0 },
-      { x: 14, z: -12 },
-      { x: -14, z: 12 },
-      { x: -14, z: 0 },
-      { x: -14, z: -12 },
+      { x: 0, z: -14 },
+      { x: 15, z: 10 },
+      { x: 15, z: 0 },
+      { x: 15, z: -10 },
+      { x: -15, z: 10 },
+      { x: -15, z: 0 },
+      { x: -15, z: -10 },
     ],
     blocks: [
-      { x: 0, y: 3, z: -30.5, w: 54, h: 6, d: 2, material: 'snow' },
-      { x: 0, y: 3, z: 30.5, w: 54, h: 6, d: 2, material: 'snow' },
-      { x: -26.5, y: 3, z: 0, w: 2, h: 6, d: 62, material: 'snow' },
-      { x: 26.5, y: 3, z: 0, w: 2, h: 6, d: 62, material: 'snow' },
+      // Octagonal Iceberg Perimeter Walls
+      { x: 0, y: 3, z: -28.5, w: 58, h: 6, d: 2, material: 'snow' },
+      { x: 0, y: 3, z: 28.5, w: 58, h: 6, d: 2, material: 'snow' },
+      { x: -28.5, y: 3, z: 0, w: 2, h: 6, d: 58, material: 'snow' },
+      { x: 28.5, y: 3, z: 0, w: 2, h: 6, d: 58, material: 'snow' },
+      { x: -23, y: 3.5, z: -23, w: 10, h: 7, d: 10, material: 'ice' },
+      { x: 23, y: 3.5, z: -23, w: 10, h: 7, d: 10, material: 'ice' },
+      { x: -23, y: 3.5, z: 23, w: 10, h: 7, d: 10, material: 'ice' },
+      { x: 23, y: 3.5, z: 23, w: 10, h: 7, d: 10, material: 'ice' },
 
-      // Classic 4 Ice Pillars + Center Ice Cross
-      { x: -10, y: 2.5, z: -10, w: 4, h: 5, d: 4, material: 'ice' },
-      { x: 10, y: 2.5, z: -10, w: 4, h: 5, d: 4, material: 'ice' },
-      { x: -10, y: 2.5, z: 10, w: 4, h: 5, d: 4, material: 'ice' },
-      { x: 10, y: 2.5, z: 10, w: 4, h: 5, d: 4, material: 'ice' },
+      // Central Two-Tier Stepped Ice Bastion (top = 1.65m) + Glass Shields
+      { x: 0, y: 0.825, z: 0, w: 7, h: 1.65, d: 7, material: 'ice' },
+      { x: 0, y: 0.275, z: -5.5, w: 4, h: 0.55, d: 1.8, material: 'snow' },
+      { x: 0, y: 0.55, z: -4.0, w: 4, h: 1.1, d: 1.6, material: 'snow' },
+      { x: 0, y: 0.275, z: 5.5, w: 4, h: 0.55, d: 1.8, material: 'snow' },
+      { x: 0, y: 0.55, z: 4.0, w: 4, h: 1.1, d: 1.6, material: 'snow' },
+      { x: -2.8, y: 2.4, z: 0, w: 0.6, h: 1.5, d: 4.5, material: 'glass_wall' },
+      { x: 2.8, y: 2.4, z: 0, w: 0.6, h: 1.5, d: 4.5, material: 'glass_wall' },
 
-      { x: 0, y: 1.5, z: 0, w: 5, h: 3, d: 5, material: 'ice' },
-      { x: 0, y: 1.0, z: -17, w: 6, h: 2.0, d: 2, material: 'snow' },
-      { x: 0, y: 1.0, z: 17, w: 6, h: 2.0, d: 2, material: 'snow' },
-      { x: -18, y: 1.1, z: 0, w: 2.5, h: 2.2, d: 4, material: 'ice' },
-      { x: 18, y: 1.1, z: 0, w: 2.5, h: 2.2, d: 4, material: 'ice' },
+      // 4 Tactical Ice Pillars
+      { x: -10, y: 2.2, z: -9, w: 3.5, h: 4.4, d: 3.5, material: 'ice' },
+      { x: 10, y: 2.2, z: -9, w: 3.5, h: 4.4, d: 3.5, material: 'ice' },
+      { x: -10, y: 2.2, z: 9, w: 3.5, h: 4.4, d: 3.5, material: 'ice' },
+      { x: 10, y: 2.2, z: 9, w: 3.5, h: 4.4, d: 3.5, material: 'ice' },
+      { x: -19, y: 1.2, z: 0, w: 2.5, h: 2.4, d: 4.5, material: 'snow' },
+      { x: 19, y: 1.2, z: 0, w: 2.5, h: 2.4, d: 4.5, material: 'snow' },
     ],
   },
 
   warehouse: {
     id: 'warehouse',
     name: 'CuboWarehouse',
-    subtitle: 'Almacén de Contenedores · Acción Rápida',
+    subtitle: 'Almacén Doble Nivel · Pasarelas de Cristal y Contenedores',
     skyColor: '#1E293B',
     fogColor: '#1E293B',
     ambientColor: '#94A3B8',
     sunColor: '#E2E8F0',
-    bounds: { minX: -30, maxX: 30, minZ: -34, maxZ: 34 },
+    bounds: { minX: -32, maxX: 32, minZ: -32, maxZ: 32 },
     floorMaterial: 'floor_concrete',
     spawnsCT: [
-      { x: 0, y: 0, z: -28, yaw: Math.PI },
-      { x: -6, y: 0, z: -28, yaw: Math.PI },
-      { x: 6, y: 0, z: -28, yaw: Math.PI },
-      { x: -12, y: 0, z: -26, yaw: Math.PI },
-      { x: 12, y: 0, z: -26, yaw: Math.PI },
+      { x: 0, y: 0, z: -26, yaw: Math.PI },
+      { x: -6, y: 0, z: -26, yaw: Math.PI },
+      { x: 6, y: 0, z: -26, yaw: Math.PI },
+      { x: -12, y: 0, z: -24, yaw: Math.PI },
+      { x: 12, y: 0, z: -24, yaw: Math.PI },
     ],
     spawnsT: [
-      { x: 0, y: 0, z: 28, yaw: 0 },
-      { x: -6, y: 0, z: 28, yaw: 0 },
-      { x: 6, y: 0, z: 28, yaw: 0 },
-      { x: -12, y: 0, z: 26, yaw: 0 },
-      { x: 12, y: 0, z: 26, yaw: 0 },
+      { x: 0, y: 0, z: 26, yaw: 0 },
+      { x: -6, y: 0, z: 26, yaw: 0 },
+      { x: 6, y: 0, z: 26, yaw: 0 },
+      { x: -12, y: 0, z: 24, yaw: 0 },
+      { x: 12, y: 0, z: 24, yaw: 0 },
     ],
-    siteA: { x: 18, y: 0, z: -6, radius: 5 },
-    siteB: { x: -18, y: 0, z: -6, radius: 5 },
+    siteA: { x: 16, y: 0, z: -4, radius: 5 },
+    siteB: { x: -16, y: 0, z: -4, radius: 5 },
     waypoints: [
       { x: 0, z: 16 },
       { x: 0, z: 0 },
-      { x: 18, z: 12 },
-      { x: 18, z: -6 },
-      { x: -18, z: 12 },
-      { x: -18, z: -6 },
+      { x: 16, z: 12 },
+      { x: 16, z: -4 },
+      { x: -16, z: 12 },
+      { x: -16, z: -4 },
       { x: 0, z: -18 },
     ],
     blocks: [
-      { x: 0, y: 4, z: -34.5, w: 62, h: 8, d: 2, material: 'concrete' },
-      { x: 0, y: 4, z: 34.5, w: 62, h: 8, d: 2, material: 'concrete' },
-      { x: -30.5, y: 4, z: 0, w: 2, h: 8, d: 70, material: 'concrete' },
-      { x: 30.5, y: 4, z: 0, w: 2, h: 8, d: 70, material: 'concrete' },
-      { x: -10, y: 1.6, z: 12, w: 4, h: 3.2, d: 10, material: 'metal_blue' },
-      { x: 10, y: 1.6, z: 12, w: 4, h: 3.2, d: 10, material: 'metal_orange' },
-      { x: -10, y: 1.6, z: -12, w: 4, h: 3.2, d: 10, material: 'metal_orange' },
-      { x: 10, y: 1.6, z: -12, w: 4, h: 3.2, d: 10, material: 'metal_blue' },
-      { x: 0, y: 1.6, z: 0, w: 10, h: 3.2, d: 4, material: 'metal_blue' },
-      { x: 0, y: 4.8, z: 0, w: 6, h: 3.2, d: 4, material: 'metal_orange' },
-      { x: 20, y: 1.2, z: 0, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: -20, y: 1.2, z: 0, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: 0, y: 1.1, z: 20, w: 4, h: 2.2, d: 2.5, material: 'hazard' },
-      { x: 0, y: 1.1, z: -20, w: 4, h: 2.2, d: 2.5, material: 'hazard' },
-      { x: 21, y: 1.2, z: -14, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: -21, y: 1.2, z: -14, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: 0, y: 4.5, z: -32.5, w: 66, h: 9, d: 2, material: 'concrete' },
+      { x: 0, y: 4.5, z: 32.5, w: 66, h: 9, d: 2, material: 'concrete' },
+      { x: -32.5, y: 4.5, z: 0, w: 2, h: 9, d: 66, material: 'concrete' },
+      { x: 32.5, y: 4.5, z: 0, w: 2, h: 9, d: 66, material: 'concrete' },
+
+      // West & East Side Catwalk Mezzanines (top = 2.2m) + Metal Stairs + Glass Rails
+      { x: -27.5, y: 1.1, z: 0, w: 8, h: 2.2, d: 28, material: 'ramp_metal' },
+      { x: -27.5, y: 0.825, z: -15.5, w: 4.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: -27.5, y: 0.55, z: -17.5, w: 4.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: -27.5, y: 0.275, z: -19.5, w: 4.5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: -27.5, y: 0.825, z: 15.5, w: 4.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: -27.5, y: 0.55, z: 17.5, w: 4.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: -27.5, y: 0.275, z: 19.5, w: 4.5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: -23.7, y: 3.1, z: 0, w: 0.4, h: 1.6, d: 18, material: 'glass_wall' },
+
+      { x: 27.5, y: 1.1, z: 0, w: 8, h: 2.2, d: 28, material: 'ramp_metal' },
+      { x: 27.5, y: 0.825, z: -15.5, w: 4.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: 27.5, y: 0.55, z: -17.5, w: 4.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 27.5, y: 0.275, z: -19.5, w: 4.5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 27.5, y: 0.825, z: 15.5, w: 4.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: 27.5, y: 0.55, z: 17.5, w: 4.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 27.5, y: 0.275, z: 19.5, w: 4.5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 23.7, y: 3.1, z: 0, w: 0.4, h: 1.6, d: 18, material: 'glass_wall' },
+
+      // Staggered Shipping Containers on Ground Floor
+      { x: -10, y: 1.6, z: 11, w: 4, h: 3.2, d: 9, material: 'metal_blue' },
+      { x: 10, y: 1.6, z: 11, w: 4, h: 3.2, d: 9, material: 'metal_orange' },
+      { x: -10, y: 1.6, z: -11, w: 4, h: 3.2, d: 9, material: 'metal_orange' },
+      { x: 10, y: 1.6, z: -11, w: 4, h: 3.2, d: 9, material: 'metal_blue' },
+      { x: 0, y: 1.6, z: 0, w: 8, h: 3.2, d: 4, material: 'silo' },
+      { x: 0, y: 1.1, z: 19, w: 4, h: 2.2, d: 2.5, material: 'hazard' },
+      { x: 0, y: 1.1, z: -19, w: 4, h: 2.2, d: 2.5, material: 'hazard' },
     ],
   },
 
   nuke: {
     id: 'nuke',
     name: 'Reactor Nuke',
-    subtitle: 'Complejo Industrial · Silo Central',
+    subtitle: 'Complejo Nuclear · Reactor Central, Exterior y Pasarela Alta',
     skyColor: '#64748B',
     fogColor: '#64748B',
     ambientColor: '#CBD5E1',
     sunColor: '#F8FAFC',
-    bounds: { minX: -32, maxX: 32, minZ: -36, maxZ: 36 },
+    bounds: { minX: -36, maxX: 36, minZ: -38, maxZ: 38 },
     floorMaterial: 'floor_concrete',
     spawnsCT: [
-      { x: 0, y: 0, z: -30, yaw: Math.PI },
-      { x: -6, y: 0, z: -30, yaw: Math.PI },
-      { x: 6, y: 0, z: -30, yaw: Math.PI },
-      { x: -10, y: 0, z: -28, yaw: Math.PI },
-      { x: 10, y: 0, z: -28, yaw: Math.PI },
+      { x: 4, y: 0, z: -32, yaw: Math.PI },
+      { x: -2, y: 0, z: -32, yaw: Math.PI },
+      { x: 10, y: 0, z: -32, yaw: Math.PI },
+      { x: -8, y: 0, z: -30, yaw: Math.PI },
+      { x: 16, y: 0, z: -30, yaw: Math.PI },
     ],
     spawnsT: [
-      { x: 0, y: 0, z: 30, yaw: 0 },
-      { x: -6, y: 0, z: 30, yaw: 0 },
-      { x: 6, y: 0, z: 30, yaw: 0 },
-      { x: -10, y: 0, z: 28, yaw: 0 },
-      { x: 10, y: 0, z: 28, yaw: 0 },
+      { x: 0, y: 0, z: 32, yaw: 0 },
+      { x: -6, y: 0, z: 32, yaw: 0 },
+      { x: 6, y: 0, z: 32, yaw: 0 },
+      { x: -12, y: 0, z: 30, yaw: 0 },
+      { x: 12, y: 0, z: 30, yaw: 0 },
     ],
-    siteA: { x: 16, y: 0, z: -10, radius: 5 },
-    siteB: { x: -16, y: 0, z: -10, radius: 5 },
+    siteA: { x: 18, y: 0, z: -8, radius: 5.2 },
+    siteB: { x: -16, y: 0, z: -14, radius: 5.2 },
     waypoints: [
-      { x: 0, z: 20 },
-      { x: 16, z: 12 },
-      { x: 16, z: -10 },
-      { x: -16, z: 12 },
-      { x: -16, z: -10 },
-      { x: 0, z: -22 },
+      { x: 0, z: 22 },
+      { x: -22, z: 14 },
+      { x: -24, z: -6 },
+      { x: -16, z: -14 },
+      { x: 18, z: 14 },
+      { x: 18, z: -8 },
+      { x: 4, z: -24 },
     ],
     blocks: [
-      { x: 0, y: 3.5, z: -36.5, w: 66, h: 7, d: 2, material: 'concrete' },
-      { x: 0, y: 3.5, z: 36.5, w: 66, h: 7, d: 2, material: 'concrete' },
-      { x: -32.5, y: 3.5, z: 0, w: 2, h: 7, d: 74, material: 'concrete' },
-      { x: 32.5, y: 3.5, z: 0, w: 2, h: 7, d: 74, material: 'concrete' },
-      { x: 0, y: 4.5, z: 0, w: 9, h: 9, d: 9, material: 'silo' },
-      { x: 0, y: 0.7, z: 6, w: 11, h: 1.4, d: 2, material: 'hazard' },
-      { x: 0, y: 0.7, z: -6, w: 11, h: 1.4, d: 2, material: 'hazard' },
-      { x: -18, y: 2.5, z: 6, w: 8, h: 5, d: 4, material: 'brick' },
-      { x: 18, y: 2.5, z: 6, w: 8, h: 5, d: 4, material: 'brick' },
-      { x: -16, y: 1.3, z: -10, w: 3, h: 2.6, d: 3, material: 'metal_orange' },
-      { x: 16, y: 1.3, z: -10, w: 3, h: 2.6, d: 3, material: 'metal_blue' },
-      { x: -9, y: 1.1, z: -20, w: 4, h: 2.2, d: 2.5, material: 'concrete' },
-      { x: 9, y: 1.1, z: -20, w: 4, h: 2.2, d: 2.5, material: 'concrete' },
-      { x: -10, y: 1.1, z: 18, w: 4, h: 2.2, d: 2.5, material: 'crate' },
-      { x: 10, y: 1.1, z: 18, w: 4, h: 2.2, d: 2.5, material: 'crate' },
+      { x: 0, y: 4, z: -38.5, w: 74, h: 8, d: 2, material: 'concrete' },
+      { x: 0, y: 4, z: 38.5, w: 74, h: 8, d: 2, material: 'concrete' },
+      { x: -36.5, y: 4, z: 0, w: 2, h: 8, d: 78, material: 'concrete' },
+      { x: 36.5, y: 4, z: 0, w: 2, h: 8, d: 78, material: 'concrete' },
+
+      // Reactor Interior Dividing Wall + Main Silo Tower
+      { x: -6, y: 3.5, z: 4, w: 4, h: 7, d: 24, material: 'brick' },
+      { x: 11, y: 4.5, z: -2, w: 8, h: 9, d: 8, material: 'silo' },
+      { x: 11, y: 0.7, z: 4.5, w: 10, h: 1.4, d: 2, material: 'hazard' },
+      { x: 11, y: 0.7, z: -8.5, w: 10, h: 1.4, d: 2, material: 'hazard' },
+
+      // Reactor Upper Heaven Walkways (top = 2.2m) on East Wing
+      { x: 30, y: 1.1, z: -6, w: 8, h: 2.2, d: 22, material: 'ramp_metal' },
+      { x: 30, y: 0.825, z: 6.5, w: 4, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: 30, y: 0.55, z: 8.5, w: 4, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 30, y: 0.275, z: 10.5, w: 4, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 26.3, y: 3.1, z: -6, w: 0.4, h: 1.6, d: 14, material: 'glass_wall' },
+
+      // Outside West Yard & Red Crate + Secret Stairs
+      { x: -24, y: 1.6, z: 6, w: 4.5, h: 3.2, d: 9, material: 'metal_orange' },
+      { x: -22, y: 1.6, z: -18, w: 4.5, h: 3.2, d: 6, material: 'metal_blue' },
+      { x: -16, y: 1.3, z: -14, w: 2.8, h: 2.6, d: 2.8, material: 'silo' },
+      { x: 0, y: 1.2, z: 20, w: 4, h: 2.4, d: 2.6, material: 'crate' },
+      { x: 0, y: 1.2, z: -22, w: 4, h: 2.4, d: 2.6, material: 'concrete' },
     ],
   },
 
   train: {
     id: 'train',
     name: 'Estación Train',
-    subtitle: 'Patio Ferroviario · Vagones de Carga y Andenes',
+    subtitle: 'Patio Ferroviario Largo · Vagones Escalables y Grúa',
     skyColor: '#475569',
     fogColor: '#64748B',
     ambientColor: '#CBD5E1',
     sunColor: '#E2E8F0',
-    bounds: { minX: -36, maxX: 36, minZ: -40, maxZ: 40 },
+    bounds: { minX: -28, maxX: 28, minZ: -46, maxZ: 46 },
     floorMaterial: 'floor_concrete',
     spawnsCT: [
-      { x: 0, y: 0, z: -34, yaw: Math.PI },
-      { x: -6, y: 0, z: -34, yaw: Math.PI },
-      { x: 6, y: 0, z: -34, yaw: Math.PI },
-      { x: -12, y: 0, z: -32, yaw: Math.PI },
-      { x: 12, y: 0, z: -32, yaw: Math.PI },
+      { x: 0, y: 0, z: -40, yaw: Math.PI },
+      { x: -6, y: 0, z: -40, yaw: Math.PI },
+      { x: 6, y: 0, z: -40, yaw: Math.PI },
+      { x: -12, y: 0, z: -38, yaw: Math.PI },
+      { x: 12, y: 0, z: -38, yaw: Math.PI },
     ],
     spawnsT: [
-      { x: 0, y: 0, z: 34, yaw: 0 },
-      { x: -6, y: 0, z: 34, yaw: 0 },
-      { x: 6, y: 0, z: 34, yaw: 0 },
-      { x: -12, y: 0, z: 32, yaw: 0 },
-      { x: 12, y: 0, z: 32, yaw: 0 },
+      { x: 0, y: 0, z: 40, yaw: 0 },
+      { x: -6, y: 0, z: 40, yaw: 0 },
+      { x: 6, y: 0, z: 40, yaw: 0 },
+      { x: -12, y: 0, z: 38, yaw: 0 },
+      { x: 12, y: 0, z: 38, yaw: 0 },
     ],
-    siteA: { x: 20, y: 0, z: -14, radius: 5.2 },
-    siteB: { x: -20, y: 0, z: -14, radius: 5.2 },
+    siteA: { x: 16, y: 0, z: -14, radius: 5 },
+    siteB: { x: -16, y: 0, z: -14, radius: 5 },
     waypoints: [
-      { x: 0, z: 22 },
-      { x: 0, z: 0 },
-      { x: 20, z: 14 },
-      { x: 20, z: -14 },
-      { x: -20, z: 14 },
-      { x: -20, z: -14 },
-      { x: 0, z: -24 },
+      { x: 0, z: 28 },
+      { x: -14, z: 20 },
+      { x: 14, z: 20 },
+      { x: -7, z: 0 },
+      { x: 7, z: 0 },
+      { x: 16, z: -14 },
+      { x: -16, z: -14 },
+      { x: 0, z: -28 },
     ],
     blocks: [
-      { x: 0, y: 4, z: -40.5, w: 74, h: 8, d: 2, material: 'brick' },
-      { x: 0, y: 4, z: 40.5, w: 74, h: 8, d: 2, material: 'brick' },
-      { x: -36.5, y: 4, z: 0, w: 2, h: 8, d: 82, material: 'brick' },
-      { x: 36.5, y: 4, z: 0, w: 2, h: 8, d: 82, material: 'brick' },
-      // Cargo Train Cars
-      { x: 0, y: 1.8, z: 0, w: 4.5, h: 3.6, d: 14, material: 'metal_orange' },
-      { x: 0, y: 1.8, z: -18, w: 4.5, h: 3.6, d: 10, material: 'metal_blue' },
-      { x: -12, y: 1.8, z: 8, w: 4.5, h: 3.6, d: 12, material: 'metal_blue' },
-      { x: 12, y: 1.8, z: -8, w: 4.5, h: 3.6, d: 12, material: 'silo' },
-      { x: -24, y: 1.8, z: -10, w: 4.5, h: 3.6, d: 11, material: 'metal_orange' },
-      { x: 24, y: 1.8, z: 10, w: 4.5, h: 3.6, d: 11, material: 'metal_blue' },
-      // Platforms & Cover Crates
-      { x: -16, y: 1.1, z: -22, w: 3, h: 2.2, d: 3, material: 'crate' },
-      { x: 16, y: 1.1, z: -22, w: 3, h: 2.2, d: 3, material: 'crate' },
-      { x: -10, y: 1.1, z: 22, w: 4, h: 2.2, d: 2.6, material: 'hazard' },
-      { x: 10, y: 1.1, z: 22, w: 4, h: 2.2, d: 2.6, material: 'hazard' },
-      { x: 22, y: 1.2, z: -14, w: 2.8, h: 2.4, d: 2.8, material: 'crate' },
-      { x: -22, y: 1.2, z: 18, w: 2.8, h: 2.4, d: 2.8, material: 'crate' },
+      // Distinct Long & Narrow Railway Yard Perimeter (56m wide x 92m long)
+      { x: 0, y: 4, z: -46.5, w: 58, h: 8, d: 2, material: 'brick' },
+      { x: 0, y: 4, z: 46.5, w: 58, h: 8, d: 2, material: 'brick' },
+      { x: -28.5, y: 4, z: 0, w: 2, h: 8, d: 94, material: 'brick' },
+      { x: 28.5, y: 4, z: 0, w: 2, h: 8, d: 94, material: 'brick' },
+
+      // Center Climbable Freight Train (top = 2.2m) with end stairs
+      { x: 0, y: 1.1, z: 2, w: 4.5, h: 2.2, d: 18, material: 'metal_orange' },
+      { x: 0, y: 0.825, z: 12, w: 3.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.55, z: 14, w: 3.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.275, z: 16, w: 3.5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.825, z: -8, w: 3.5, h: 1.65, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.55, z: -10, w: 3.5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.275, z: -12, w: 3.5, h: 0.55, d: 2, material: 'ramp_metal' },
+
+      // Side Train Cars & Hazmat Tankers
+      { x: -13, y: 1.7, z: 12, w: 4.5, h: 3.4, d: 14, material: 'metal_blue' },
+      { x: 13, y: 1.7, z: -12, w: 4.5, h: 3.4, d: 14, material: 'silo' },
+      { x: -13, y: 1.7, z: -22, w: 4.5, h: 3.4, d: 12, material: 'metal_orange' },
+      { x: 13, y: 1.7, z: 22, w: 4.5, h: 3.4, d: 12, material: 'metal_blue' },
+
+      // Side Station Platforms (West & East)
+      { x: -24, y: 1.1, z: 0, w: 5, h: 2.2, d: 24, material: 'concrete' },
+      { x: 24, y: 1.1, z: 0, w: 5, h: 2.2, d: 24, material: 'concrete' },
+      { x: -18, y: 1.1, z: -14, w: 2.6, h: 2.2, d: 2.6, material: 'crate' },
+      { x: 18, y: 1.1, z: -14, w: 2.6, h: 2.2, d: 2.6, material: 'crate' },
+      { x: -8, y: 1.1, z: 29, w: 3.6, h: 2.2, d: 2.4, material: 'hazard' },
+      { x: 8, y: 1.1, z: -29, w: 3.6, h: 2.2, d: 2.4, material: 'hazard' },
     ],
   },
 
   overpass: {
     id: 'overpass',
     name: 'VoxOverpass',
-    subtitle: 'Viaducto y Parque · Canal Central y Puente',
+    subtitle: 'Autopista Elevada A & Canal Hundido B · Doble Altura',
     skyColor: '#60A5FA',
     fogColor: '#BFDBFE',
     ambientColor: '#E0F2FE',
@@ -2837,117 +3353,6 @@ export const MAPS: Record<MapId, MapDef> = {
       { x: 0, y: 0, z: -34, yaw: Math.PI },
       { x: -6, y: 0, z: -34, yaw: Math.PI },
       { x: 6, y: 0, z: -34, yaw: Math.PI },
-      { x: -11, y: 0, z: -32, yaw: Math.PI },
-      { x: 11, y: 0, z: -32, yaw: Math.PI },
-    ],
-    spawnsT: [
-      { x: 0, y: 0, z: 34, yaw: 0 },
-      { x: -6, y: 0, z: 34, yaw: 0 },
-      { x: 6, y: 0, z: 34, yaw: 0 },
-      { x: -11, y: 0, z: 32, yaw: 0 },
-      { x: 11, y: 0, z: 32, yaw: 0 },
-    ],
-    siteA: { x: 20, y: 0, z: -18, radius: 5.4 },
-    siteB: { x: -20, y: 0, z: -16, radius: 5.4 },
-    waypoints: [
-      { x: 0, z: 22 },
-      { x: 0, z: 0 },
-      { x: 20, z: 16 },
-      { x: 20, z: -18 },
-      { x: -20, z: 16 },
-      { x: -20, z: -16 },
-      { x: 0, z: -24 },
-    ],
-    blocks: [
-      { x: 0, y: 3.5, z: -40.5, w: 74, h: 7, d: 2, material: 'cobble' },
-      { x: 0, y: 3.5, z: 40.5, w: 74, h: 7, d: 2, material: 'cobble' },
-      { x: -36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'cobble' },
-      { x: 36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'cobble' },
-      // Elevated concrete overpass arch columns & bridge span
-      { x: -14, y: 3.5, z: 0, w: 4, h: 7, d: 6, material: 'concrete' },
-      { x: 14, y: 3.5, z: 0, w: 4, h: 7, d: 6, material: 'concrete' },
-      { x: 0, y: 7.2, z: 0, w: 68, h: 1.8, d: 7, material: 'concrete' },
-      // Canal & Park cover
-      { x: 0, y: 1.1, z: 14, w: 5, h: 2.2, d: 2.8, material: 'crate' },
-      { x: 0, y: 1.1, z: -14, w: 5, h: 2.2, d: 2.8, material: 'concrete' },
-      { x: -22, y: 2.2, z: 6, w: 6, h: 4.4, d: 3, material: 'brick' },
-      { x: 22, y: 2.2, z: 6, w: 6, h: 4.4, d: 3, material: 'brick' },
-      { x: 20, y: 1.2, z: -18, w: 2.8, h: 2.4, d: 2.8, material: 'crate' },
-      { x: 25, y: 1.2, z: -22, w: 2.8, h: 2.4, d: 2.8, material: 'crate' },
-      { x: -20, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'hazard' },
-      { x: -14, y: 1.4, z: 22, w: 4, h: 2.8, d: 4, material: 'grass_turf' },
-      { x: 14, y: 1.4, z: 22, w: 4, h: 2.8, d: 4, material: 'grass_turf' },
-    ],
-  },
-
-  vertigo: {
-    id: 'vertigo',
-    name: 'Rascacielos Vertigo',
-    subtitle: 'Azotea en Obra · Vigas de Acero y Altura Extrema',
-    skyColor: '#38BDF8',
-    fogColor: '#BAE6FD',
-    ambientColor: '#E0F2FE',
-    sunColor: '#FFFFFF',
-    bounds: { minX: -30, maxX: 30, minZ: -34, maxZ: 34 },
-    floorMaterial: 'floor_concrete',
-    spawnsCT: [
-      { x: 0, y: 0, z: -28, yaw: Math.PI },
-      { x: -6, y: 0, z: -28, yaw: Math.PI },
-      { x: 6, y: 0, z: -28, yaw: Math.PI },
-      { x: -10, y: 0, z: -26, yaw: Math.PI },
-      { x: 10, y: 0, z: -26, yaw: Math.PI },
-    ],
-    spawnsT: [
-      { x: 0, y: 0, z: 28, yaw: 0 },
-      { x: -6, y: 0, z: 28, yaw: 0 },
-      { x: 6, y: 0, z: 28, yaw: 0 },
-      { x: -10, y: 0, z: 26, yaw: 0 },
-      { x: 10, y: 0, z: 26, yaw: 0 },
-    ],
-    siteA: { x: 16, y: 0, z: -12, radius: 5 },
-    siteB: { x: -16, y: 0, z: -12, radius: 5 },
-    waypoints: [
-      { x: 0, z: 18 },
-      { x: 0, z: 0 },
-      { x: 16, z: 12 },
-      { x: 16, z: -12 },
-      { x: -16, z: 12 },
-      { x: -16, z: -12 },
-      { x: 0, z: -20 },
-    ],
-    blocks: [
-      { x: 0, y: 1.2, z: -34.5, w: 62, h: 2.4, d: 1.5, material: 'hazard' },
-      { x: 0, y: 1.2, z: 34.5, w: 62, h: 2.4, d: 1.5, material: 'hazard' },
-      { x: -30.5, y: 1.2, z: 0, w: 1.5, h: 2.4, d: 70, material: 'hazard' },
-      { x: 30.5, y: 1.2, z: 0, w: 1.5, h: 2.4, d: 70, material: 'hazard' },
-      // Construction Core & Yellow Steel I-Beams
-      { x: 0, y: 3, z: 0, w: 7, h: 6, d: 7, material: 'concrete' },
-      { x: -12, y: 2.8, z: 6, w: 2.5, h: 5.6, d: 8, material: 'steel_yellow' },
-      { x: 12, y: 2.8, z: 6, w: 2.5, h: 5.6, d: 8, material: 'steel_yellow' },
-      { x: -12, y: 2.8, z: -10, w: 2.5, h: 5.6, d: 6, material: 'steel_yellow' },
-      { x: 12, y: 2.8, z: -10, w: 2.5, h: 5.6, d: 6, material: 'steel_yellow' },
-      { x: 17, y: 1.2, z: -14, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: -17, y: 1.2, z: -14, w: 3, h: 2.4, d: 3, material: 'crate' },
-      { x: -6, y: 1.1, z: 17, w: 4, h: 2.2, d: 2.4, material: 'hazard' },
-      { x: 6, y: 1.1, z: 17, w: 4, h: 2.2, d: 2.4, material: 'hazard' },
-      { x: 0, y: 1.1, z: -20, w: 5, h: 2.2, d: 2.5, material: 'concrete' },
-    ],
-  },
-
-  aztec: {
-    id: 'aztec',
-    name: 'Ruinas Aztecas',
-    subtitle: 'Templo de la Selva · Piedra Musgosa y Puente Antiguo',
-    skyColor: '#94A3B8',
-    fogColor: '#9CA3AF',
-    ambientColor: '#A7F3D0',
-    sunColor: '#ECFEFF',
-    bounds: { minX: -36, maxX: 36, minZ: -40, maxZ: 40 },
-    floorMaterial: 'floor_grass',
-    spawnsCT: [
-      { x: 0, y: 0, z: -34, yaw: Math.PI },
-      { x: -6, y: 0, z: -34, yaw: Math.PI },
-      { x: 6, y: 0, z: -34, yaw: Math.PI },
       { x: -12, y: 0, z: -32, yaw: Math.PI },
       { x: 12, y: 0, z: -32, yaw: Math.PI },
     ],
@@ -2958,37 +3363,189 @@ export const MAPS: Record<MapId, MapDef> = {
       { x: -12, y: 0, z: 32, yaw: 0 },
       { x: 12, y: 0, z: 32, yaw: 0 },
     ],
-    siteA: { x: 22, y: 0, z: -16, radius: 5.5 },
+    siteA: { x: 22, y: 2.2, z: -18, radius: 5.8 },
     siteB: { x: -22, y: 0, z: -16, radius: 5.5 },
     waypoints: [
-      { x: 0, z: 22 },
+      { x: 0, z: 24 },
       { x: 0, z: 0 },
-      { x: 20, z: 14 },
-      { x: 22, z: -16 },
-      { x: -20, z: 14 },
+      { x: 22, z: 12 },
+      { x: 22, z: -4 },
+      { x: 22, z: -18 },
+      { x: -22, z: 14 },
       { x: -22, z: -16 },
-      { x: 0, z: -24 },
+      { x: 0, z: -26 },
     ],
     blocks: [
-      { x: 0, y: 4, z: -40.5, w: 74, h: 8, d: 2, material: 'moss_stone' },
-      { x: 0, y: 4, z: 40.5, w: 74, h: 8, d: 2, material: 'moss_stone' },
-      { x: -36.5, y: 4, z: 0, w: 2, h: 8, d: 82, material: 'moss_stone' },
-      { x: 36.5, y: 4, z: 0, w: 2, h: 8, d: 82, material: 'moss_stone' },
-      // Temple Pillars & Ancient Bridge Parapets
-      { x: -10, y: 3, z: 0, w: 4, h: 6, d: 4, material: 'moss_stone' },
-      { x: 10, y: 3, z: 0, w: 4, h: 6, d: 4, material: 'moss_stone' },
-      { x: -10, y: 3, z: -16, w: 4, h: 6, d: 4, material: 'moss_stone' },
-      { x: 10, y: 3, z: -16, w: 4, h: 6, d: 4, material: 'moss_stone' },
-      { x: 0, y: 1.2, z: 10, w: 6, h: 2.4, d: 2.5, material: 'moss_stone' },
-      { x: 0, y: 1.2, z: -10, w: 6, h: 2.4, d: 2.5, material: 'moss_stone' },
-      { x: -22, y: 2.4, z: 6, w: 6, h: 4.8, d: 4, material: 'moss_stone' },
-      { x: 22, y: 2.4, z: 6, w: 6, h: 4.8, d: 4, material: 'moss_stone' },
-      { x: 22, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
-      { x: -22, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
-      { x: -16, y: 1.3, z: 22, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
-      { x: 16, y: 1.3, z: 22, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
+      { x: 0, y: 3.5, z: -40.5, w: 74, h: 7, d: 2, material: 'cobble' },
+      { x: 0, y: 3.5, z: 40.5, w: 74, h: 7, d: 2, material: 'cobble' },
+      { x: -36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'cobble' },
+      { x: 36.5, y: 3.5, z: 0, w: 2, h: 7, d: 82, material: 'cobble' },
+
+      // Elevated Concrete Highway Deck & Site A Overpass (top = 2.2m)
+      { x: 22, y: 1.1, z: -18, w: 16, h: 2.2, d: 18, material: 'concrete' },
+      { x: 22, y: 0.825, z: -7.5, w: 8, h: 1.65, d: 2.2, material: 'ramp_metal' },
+      { x: 22, y: 0.55, z: -5.3, w: 8, h: 1.1, d: 2.2, material: 'ramp_metal' },
+      { x: 22, y: 0.275, z: -3.1, w: 8, h: 0.55, d: 2.2, material: 'ramp_metal' },
+      { x: 12.5, y: 0.825, z: -20, w: 2.2, h: 1.65, d: 6, material: 'concrete' },
+      { x: 10.3, y: 0.55, z: -20, w: 2.2, h: 1.1, d: 6, material: 'concrete' },
+      { x: 8.1, y: 0.275, z: -20, w: 2.2, h: 0.55, d: 6, material: 'concrete' },
+      // Cover on A Highway
+      { x: 25, y: 3.3, z: -19, w: 3, h: 2.2, d: 3, material: 'crate' },
+      { x: 18, y: 3.1, z: -15, w: 2.5, h: 1.8, d: 2.5, material: 'metal_blue' },
+
+      // Central Underpass Viaduct Pillars & Park Fountain
+      { x: -10, y: 3, z: 0, w: 4, h: 6, d: 6, material: 'concrete' },
+      { x: 10, y: 3, z: 0, w: 4, h: 6, d: 6, material: 'concrete' },
+      { x: 0, y: 6.8, z: 0, w: 28, h: 1.6, d: 7, material: 'concrete' },
+      { x: 0, y: 1.0, z: 16, w: 5, h: 2.0, d: 5, material: 'marble' },
+
+      // West B Canal Cover
+      { x: -22, y: 2.4, z: 6, w: 6, h: 4.8, d: 3.2, material: 'brick' },
+      { x: -22, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'hazard' },
+      { x: -26, y: 1.2, z: -22, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: -14, y: 1.3, z: 22, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
+      { x: 14, y: 1.3, z: 22, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
     ],
   },
+
+  vertigo: {
+    id: 'vertigo',
+    name: 'Rascacielos Vertigo',
+    subtitle: 'Azotea en Forma de H · Muros de Cristal y Grúa Central',
+    skyColor: '#38BDF8',
+    fogColor: '#BAE6FD',
+    ambientColor: '#E0F2FE',
+    sunColor: '#FFFFFF',
+    bounds: { minX: -32, maxX: 32, minZ: -34, maxZ: 34 },
+    floorMaterial: 'floor_concrete',
+    spawnsCT: [
+      { x: 0, y: 0, z: -28, yaw: Math.PI },
+      { x: -6, y: 0, z: -28, yaw: Math.PI },
+      { x: 6, y: 0, z: -28, yaw: Math.PI },
+      { x: -11, y: 0, z: -26, yaw: Math.PI },
+      { x: 11, y: 0, z: -26, yaw: Math.PI },
+    ],
+    spawnsT: [
+      { x: 0, y: 0, z: 28, yaw: 0 },
+      { x: -6, y: 0, z: 28, yaw: 0 },
+      { x: 6, y: 0, z: 28, yaw: 0 },
+      { x: -11, y: 0, z: 26, yaw: 0 },
+      { x: 11, y: 0, z: 26, yaw: 0 },
+    ],
+    siteA: { x: 18, y: 0, z: -12, radius: 5 },
+    siteB: { x: -18, y: 0, z: -12, radius: 5 },
+    waypoints: [
+      { x: 0, z: 20 },
+      { x: -18, z: 16 },
+      { x: 18, z: 16 },
+      { x: 0, z: 0 },
+      { x: 18, z: -12 },
+      { x: -18, z: -12 },
+      { x: 0, z: -22 },
+    ],
+    blocks: [
+      // H-shaped Rooftop Perimeter with Hazard Railings & Side Glass Atriums
+      { x: 0, y: 1.1, z: -34.5, w: 66, h: 2.2, d: 1.5, material: 'hazard' },
+      { x: 0, y: 1.1, z: 34.5, w: 66, h: 2.2, d: 1.5, material: 'hazard' },
+      { x: -32.5, y: 1.1, z: 0, w: 1.5, h: 2.2, d: 70, material: 'hazard' },
+      { x: 32.5, y: 1.1, z: 0, w: 1.5, h: 2.2, d: 70, material: 'hazard' },
+      // H-shape side cutouts (huge glass elevator shafts)
+      { x: -27, y: 4, z: 0, w: 9, h: 8, d: 12, material: 'glass_wall' },
+      { x: 27, y: 4, z: 0, w: 9, h: 8, d: 12, material: 'glass_wall' },
+
+      // Central Elevated Crane Platform (top = 1.65m) with double stairs
+      { x: 0, y: 0.825, z: 0, w: 9, h: 1.65, d: 9, material: 'steel_yellow' },
+      { x: 0, y: 0.55, z: 5.5, w: 5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.275, z: 7.5, w: 5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.55, z: -5.5, w: 5, h: 1.1, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 0.275, z: -7.5, w: 5, h: 0.55, d: 2, material: 'ramp_metal' },
+      { x: 0, y: 2.4, z: 0, w: 3, h: 1.5, d: 3, material: 'concrete' },
+
+      // Steel Beams & Glass Construction Partitions
+      { x: -12, y: 2.6, z: 8, w: 2.5, h: 5.2, d: 7, material: 'steel_yellow' },
+      { x: 12, y: 2.6, z: 8, w: 2.5, h: 5.2, d: 7, material: 'steel_yellow' },
+      { x: -12, y: 2.6, z: -10, w: 2.5, h: 5.2, d: 6, material: 'steel_yellow' },
+      { x: 12, y: 2.6, z: -10, w: 2.5, h: 5.2, d: 6, material: 'steel_yellow' },
+      { x: 18, y: 1.2, z: -13, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: -18, y: 1.2, z: -13, w: 3, h: 2.4, d: 3, material: 'crate' },
+      { x: 0, y: 1.2, z: -22, w: 6, h: 2.4, d: 2.2, material: 'marble' },
+    ],
+  },
+
+  aztec: {
+    id: 'aztec',
+    name: 'Ruinas Aztecas',
+    subtitle: 'Pirámide Escalonada Maya & Puente Antiguo de Piedra',
+    skyColor: '#94A3B8',
+    fogColor: '#9CA3AF',
+    ambientColor: '#A7F3D0',
+    sunColor: '#ECFEFF',
+    bounds: { minX: -38, maxX: 38, minZ: -38, maxZ: 38 },
+    floorMaterial: 'floor_grass',
+    spawnsCT: [
+      { x: 0, y: 0, z: -32, yaw: Math.PI },
+      { x: -6, y: 0, z: -32, yaw: Math.PI },
+      { x: 6, y: 0, z: -32, yaw: Math.PI },
+      { x: -12, y: 0, z: -30, yaw: Math.PI },
+      { x: 12, y: 0, z: -30, yaw: Math.PI },
+    ],
+    spawnsT: [
+      { x: 0, y: 0, z: 32, yaw: 0 },
+      { x: -6, y: 0, z: 32, yaw: 0 },
+      { x: 6, y: 0, z: 32, yaw: 0 },
+      { x: -12, y: 0, z: 30, yaw: 0 },
+      { x: 12, y: 0, z: 30, yaw: 0 },
+    ],
+    siteA: { x: 24, y: 0, z: -16, radius: 5.5 },
+    siteB: { x: -24, y: 0, z: -16, radius: 5.5 },
+    waypoints: [
+      { x: 0, z: 20 },
+      { x: 0, z: 0 },
+      { x: 20, z: 14 },
+      { x: 24, z: -16 },
+      { x: -20, z: 14 },
+      { x: -24, z: -16 },
+      { x: 0, z: -22 },
+    ],
+    blocks: [
+      // Jungle Temple Walls
+      { x: 0, y: 4, z: -38.5, w: 78, h: 8, d: 2, material: 'moss_stone' },
+      { x: 0, y: 4, z: 38.5, w: 78, h: 8, d: 2, material: 'moss_stone' },
+      { x: -38.5, y: 4, z: 0, w: 2, h: 8, d: 78, material: 'moss_stone' },
+      { x: 38.5, y: 4, z: 0, w: 2, h: 8, d: 78, material: 'moss_stone' },
+
+      // Monumental Stepped Aztec Pyramid Ziggurat right at Center (0, 0) — climbable from all 4 sides!
+      { x: 0, y: 0.275, z: 0, w: 18, h: 0.55, d: 18, material: 'moss_stone' },
+      { x: 0, y: 0.55, z: 0, w: 14, h: 1.1, d: 14, material: 'moss_stone' },
+      { x: 0, y: 0.825, z: 0, w: 10, h: 1.65, d: 10, material: 'moss_stone' },
+      { x: 0, y: 1.1, z: 0, w: 6, h: 2.2, d: 6, material: 'marble' },
+
+      // Ancient Pillars & Carved Ruins
+      { x: -14, y: 3, z: -14, w: 4, h: 6, d: 4, material: 'moss_stone' },
+      { x: 14, y: 3, z: -14, w: 4, h: 6, d: 4, material: 'moss_stone' },
+      { x: -14, y: 3, z: 14, w: 4, h: 6, d: 4, material: 'moss_stone' },
+      { x: 14, y: 3, z: 14, w: 4, h: 6, d: 4, material: 'moss_stone' },
+      { x: -24, y: 2.4, z: 4, w: 6, h: 4.8, d: 3.5, material: 'moss_stone' },
+      { x: 24, y: 2.4, z: 4, w: 6, h: 4.8, d: 3.5, material: 'moss_stone' },
+      { x: 24, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
+      { x: -24, y: 1.2, z: -16, w: 3, h: 2.4, d: 3, material: 'wood_dark' },
+      { x: -18, y: 1.3, z: 24, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
+      { x: 18, y: 1.3, z: 24, w: 4, h: 2.6, d: 4, material: 'grass_turf' },
+    ],
+  },
+};
+
+export const MAPS: Record<MapId, MapDef> = {
+  dust2: enlargeMap(BASE_MAPS.dust2, 1.5),
+  mirage: enlargeMap(BASE_MAPS.mirage, 1.5),
+  inferno: enlargeMap(BASE_MAPS.inferno, 1.5),
+  iceworld: enlargeMap(BASE_MAPS.iceworld, 1.5),
+  warehouse: enlargeMap(BASE_MAPS.warehouse, 1.5),
+  nuke: enlargeMap(BASE_MAPS.nuke, 1.5),
+  train: enlargeMap(BASE_MAPS.train, 1.5),
+  overpass: enlargeMap(BASE_MAPS.overpass, 1.5),
+  vertigo: enlargeMap(BASE_MAPS.vertigo, 1.5),
+  aztec: enlargeMap(BASE_MAPS.aztec, 1.5),
 };
 
 export interface ServerRoomSummary {
@@ -3005,183 +3562,227 @@ export interface ServerRoomSummary {
   roundT: number;
 }
 
+export interface PlayerLevelInfo {
+  level: number;
+  currentXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+}
+
+export function getPlayerLevel(xp: number): PlayerLevelInfo {
+  const safeXp = Math.max(0, Math.floor(xp || 0));
+  // Smooth progression: Level 1 = 0 XP, Level 2 = 250, Level 3 = 600, Level 4 = 1050...
+  let level = 1;
+  let threshold = 0;
+  let step = 250;
+  while (safeXp >= threshold + step && level < 100) {
+    threshold += step;
+    level += 1;
+    step += 100;
+  }
+  const nextThreshold = threshold + step;
+  const progressPct = Math.min(100, Math.max(0, Math.round(((safeXp - threshold) / step) * 100)));
+  return {
+    level,
+    currentXp: safeXp,
+    nextLevelXp: nextThreshold,
+    progressPct,
+  };
+}
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  team: 'CT' | 'T' | 'Both';
+  unlockLevel: number;
+  unlockMmr?: number;
+  abilityName: string;
+  abilityDesc: string;
+  speedMult: number;
+  hpBonus: number;
+  armorBonus: number;
+  killHeal: number;
+  reloadMult: number;
+  silentSteps: boolean;
+  color: string;
+  badge: string;
+}
+
+export const CHARACTERS: CharacterDef[] = [
+  {
+    id: 'recruit',
+    name: 'Recluta Estándar',
+    team: 'Both',
+    unlockLevel: 1,
+    abilityName: 'Equipamiento Táctico',
+    abilityDesc: 'Operador equilibrado con movilidad estándar y precisión base.',
+    speedMult: 1.0,
+    hpBonus: 0,
+    armorBonus: 0,
+    killHeal: 0,
+    reloadMult: 1.0,
+    silentSteps: false,
+    color: '#64748B',
+    badge: 'STD',
+  },
+  {
+    id: 'phantom_scout',
+    name: 'Phantom Asalto',
+    team: 'Both',
+    unlockLevel: 2,
+    unlockMmr: 200,
+    abilityName: 'Zancada Ligera',
+    abilityDesc: '+10% de velocidad de movimiento para flanquear y rotar más rápido.',
+    speedMult: 1.1,
+    hpBonus: 0,
+    armorBonus: 0,
+    killHeal: 0,
+    reloadMult: 1.0,
+    silentSteps: false,
+    color: '#38BDF8',
+    badge: 'VEL',
+  },
+  {
+    id: 'medic_vanguard',
+    name: 'Vanguardia Médico',
+    team: 'Both',
+    unlockLevel: 4,
+    unlockMmr: 600,
+    abilityName: 'Adrenalina de Combate',
+    abilityDesc: 'Recupera +18 HP automáticamente cada vez que eliminas a un enemigo.',
+    speedMult: 1.02,
+    hpBonus: 5,
+    armorBonus: 0,
+    killHeal: 18,
+    reloadMult: 1.0,
+    silentSteps: false,
+    color: '#10B981',
+    badge: 'CURA',
+  },
+  {
+    id: 'juggernaut',
+    name: 'Juggernaut Blindado',
+    team: 'Both',
+    unlockLevel: 6,
+    unlockMmr: 1100,
+    abilityName: 'Blindaje Pesado',
+    abilityDesc: '+30 HP máximos de vida y +25 de chaleco antibalas gratis en cada ronda.',
+    speedMult: 0.96,
+    hpBonus: 30,
+    armorBonus: 25,
+    killHeal: 0,
+    reloadMult: 1.0,
+    silentSteps: false,
+    color: '#EF4444',
+    badge: 'TANQ',
+  },
+  {
+    id: 'trigger_ace',
+    name: 'Trigger Recarga Rápida',
+    team: 'Both',
+    unlockLevel: 8,
+    unlockMmr: 1600,
+    abilityName: 'Manos Ágiles',
+    abilityDesc: 'Recarga tus armas un 30% más rápido y +10 HP adicionales.',
+    speedMult: 1.03,
+    hpBonus: 10,
+    armorBonus: 0,
+    killHeal: 0,
+    reloadMult: 0.7,
+    silentSteps: false,
+    color: '#F59E0B',
+    badge: 'RCRG',
+  },
+  {
+    id: 'spectre_ghost',
+    name: 'Spectre Infiltrador',
+    team: 'Both',
+    unlockLevel: 10,
+    unlockMmr: 2100,
+    abilityName: 'Sigilo Táctico',
+    abilityDesc: 'Pasos silenciosos al correr, +6% de velocidad y +15 HP de resistencia.',
+    speedMult: 1.06,
+    hpBonus: 15,
+    armorBonus: 10,
+    killHeal: 10,
+    reloadMult: 0.9,
+    silentSteps: true,
+    color: '#A855F7',
+    badge: 'SIG',
+  },
+];
+
+export function getCharacterById(id?: string): CharacterDef {
+  return CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
+}
+
+export function isCharacterUnlocked(
+  char: CharacterDef,
+  xp: number,
+  mmr: number,
+  isCreator = false
+): boolean {
+  if (isCreator) return true;
+  const lvl = getPlayerLevel(xp).level;
+  if (lvl >= char.unlockLevel) return true;
+  if (char.unlockMmr !== undefined && mmr >= char.unlockMmr) return true;
+  return false;
+}
+
+export interface ClanLevelReward {
+  level: number;
+  requiredXp: number;
+  title: string;
+  coinBonusPerMember: number;
+  perkDesc: string;
+}
+
+export const CLAN_LEVELS: ClanLevelReward[] = [
+  { level: 1, requiredXp: 0, title: 'Clan Novato', coinBonusPerMember: 150, perkDesc: 'Acceso a chat interno y etiqueta [TAG].' },
+  { level: 2, requiredXp: 1500, title: 'Clan Afianzado', coinBonusPerMember: 400, perkDesc: 'Recompensa de 400 CuboCoins y rango oficial.' },
+  { level: 3, requiredXp: 5000, title: 'Clan Élite', coinBonusPerMember: 900, perkDesc: 'Emblema exclusivo y 900 CuboCoins por miembro.' },
+  { level: 4, requiredXp: 12000, title: 'Clan Legendario', coinBonusPerMember: 2000, perkDesc: 'Máximo prestigio de clan y 2,000 CuboCoins.' },
+];
+
+export function getClanLevelInfo(xp: number) {
+  const safeXp = Math.max(0, Math.floor(xp || 0));
+  let current = CLAN_LEVELS[0];
+  let next: ClanLevelReward | null = null;
+  for (let i = 0; i < CLAN_LEVELS.length; i++) {
+    if (safeXp >= CLAN_LEVELS[i].requiredXp) {
+      current = CLAN_LEVELS[i];
+      next = CLAN_LEVELS[i + 1] || null;
+    }
+  }
+  const progressPct = next
+    ? Math.min(100, Math.max(4, Math.round(((safeXp - current.requiredXp) / (next.requiredXp - current.requiredXp)) * 100)))
+    : 100;
+  return { current, next, xp: safeXp, progressPct };
+}
+
 export interface AchievementDef {
   id: string;
   title: string;
   description: string;
-  iconName: 'crosshair' | 'target' | 'skull' | 'zap' | 'shield' | 'trophy' | 'flame' | 'sparkles' | 'award' | 'box';
   category: 'combat' | 'precision' | 'tactical' | 'veteran';
-  statKey: 'kills' | 'headshots' | 'wins' | 'plants' | 'defuses' | 'mmr' | 'ownedSkins';
+  statKey: 'kills' | 'headshots' | 'wins' | 'plants' | 'defuses' | 'ownedSkins';
   target: number;
   coinReward: number;
   xpReward: number;
+  iconName: string;
 }
 
 export const ACHIEVEMENTS: AchievementDef[] = [
-  {
-    id: 'first_blood',
-    title: 'Primera Sangre',
-    description: 'Elimina a tu primer enemigo en combate.',
-    iconName: 'crosshair',
-    category: 'combat',
-    statKey: 'kills',
-    target: 1,
-    coinReward: 250,
-    xpReward: 100,
-  },
-  {
-    id: 'recruit_aim',
-    title: 'Tirador Promesa',
-    description: 'Consigue 25 eliminaciones en partidas multijugador.',
-    iconName: 'crosshair',
-    category: 'combat',
-    statKey: 'kills',
-    target: 25,
-    coinReward: 600,
-    xpReward: 300,
-  },
-  {
-    id: 'centurion',
-    title: 'Centurión de Combate',
-    description: 'Acumula 100 eliminaciones confirmadas.',
-    iconName: 'skull',
-    category: 'combat',
-    statKey: 'kills',
-    target: 100,
-    coinReward: 1600,
-    xpReward: 850,
-  },
-  {
-    id: 'terminator',
-    title: 'Exterminador Vóxel',
-    description: 'Alcanza las 500 bajas en tu trayectoria.',
-    iconName: 'skull',
-    category: 'combat',
-    statKey: 'kills',
-    target: 500,
-    coinReward: 5000,
-    xpReward: 3500,
-  },
-  {
-    id: 'headshot_apprentice',
-    title: 'Puntería Fina',
-    description: 'Consigue 10 tiros certeros a la cabeza.',
-    iconName: 'target',
-    category: 'precision',
-    statKey: 'headshots',
-    target: 10,
-    coinReward: 400,
-    xpReward: 200,
-  },
-  {
-    id: 'headshot_master',
-    title: 'Cirujano del Disparo',
-    description: 'Ejecuta 50 disparos a la cabeza.',
-    iconName: 'target',
-    category: 'precision',
-    statKey: 'headshots',
-    target: 50,
-    coinReward: 1500,
-    xpReward: 750,
-  },
-  {
-    id: 'headshot_legend',
-    title: 'Leyenda One-Tap',
-    description: 'Logra 200 disparos letales a la cabeza.',
-    iconName: 'zap',
-    category: 'precision',
-    statKey: 'headshots',
-    target: 200,
-    coinReward: 4500,
-    xpReward: 3000,
-  },
-  {
-    id: 'first_victory',
-    title: 'Bautismo de Fuego',
-    description: 'Gana tu primera partida oficial.',
-    iconName: 'trophy',
-    category: 'tactical',
-    statKey: 'wins',
-    target: 1,
-    coinReward: 350,
-    xpReward: 200,
-  },
-  {
-    id: 'veteran_victor',
-    title: 'Estratega Implacable',
-    description: 'Consigue 10 victorias competitivas o por equipos.',
-    iconName: 'trophy',
-    category: 'tactical',
-    statKey: 'wins',
-    target: 10,
-    coinReward: 1200,
-    xpReward: 600,
-  },
-  {
-    id: 'champion',
-    title: 'Campeón de Bloques',
-    description: 'Gana 50 partidas en cualquier modo de juego.',
-    iconName: 'award',
-    category: 'tactical',
-    statKey: 'wins',
-    target: 50,
-    coinReward: 4000,
-    xpReward: 2500,
-  },
-  {
-    id: 'bomber',
-    title: 'Artificiero Táctico',
-    description: 'Planta el explosivo C4 en 10 rondas de Desactivación.',
-    iconName: 'flame',
-    category: 'tactical',
-    statKey: 'plants',
-    target: 10,
-    coinReward: 900,
-    xpReward: 450,
-  },
-  {
-    id: 'defuser_expert',
-    title: 'Especialista TEDAX',
-    description: 'Desactiva el explosivo C4 en 10 rondas críticas.',
-    iconName: 'shield',
-    category: 'tactical',
-    statKey: 'defuses',
-    target: 10,
-    coinReward: 900,
-    xpReward: 450,
-  },
-  {
-    id: 'silver_rank',
-    title: 'Ascenso Competitivo',
-    description: 'Alcanza los 1,200 puntos de MMR en el ranking.',
-    iconName: 'award',
-    category: 'veteran',
-    statKey: 'mmr',
-    target: 1200,
-    coinReward: 1200,
-    xpReward: 700,
-  },
-  {
-    id: 'gold_rank',
-    title: 'Rango Élite',
-    description: 'Alcanza los 1,500 puntos de MMR en el ranking.',
-    iconName: 'award',
-    category: 'veteran',
-    statKey: 'mmr',
-    target: 1500,
-    coinReward: 3000,
-    xpReward: 1800,
-  },
-  {
-    id: 'skin_collector',
-    title: 'Coleccionista de Arsenal',
-    description: 'Desbloquea al menos 10 skins o cuchillos en tu inventario.',
-    iconName: 'box',
-    category: 'veteran',
-    statKey: 'ownedSkins',
-    target: 10,
-    coinReward: 1500,
-    xpReward: 800,
-  },
+  { id: 'ach_first_blood', title: 'Primera Sangre', description: 'Consigue tu primera eliminación en CuboStrike.', category: 'combat', statKey: 'kills', target: 1, coinReward: 200, xpReward: 150, iconName: 'skull' },
+  { id: 'ach_centurion', title: 'Centurión Letal', description: 'Acumula 100 eliminaciones en servidores multijugador.', category: 'combat', statKey: 'kills', target: 100, coinReward: 1200, xpReward: 1500, iconName: 'skull' },
+  { id: 'ach_marksman', title: 'Tirador Experto', description: 'Logra 25 tiros a la cabeza (headshots).', category: 'precision', statKey: 'headshots', target: 25, coinReward: 500, xpReward: 600, iconName: 'target' },
+  { id: 'ach_eagle_eye', title: 'Ojo de Águila', description: 'Consigue 100 tiros a la cabeza con precisión letal.', category: 'precision', statKey: 'headshots', target: 100, coinReward: 1800, xpReward: 2200, iconName: 'target' },
+  { id: 'ach_veteran', title: 'Operador Legendario', description: 'Gana 10 partidas en cualquier modo táctico.', category: 'veteran', statKey: 'wins', target: 10, coinReward: 1000, xpReward: 1200, iconName: 'trophy' },
+  { id: 'ach_champion', title: 'Campeón Invicto', description: 'Gana 35 partidas en CuboStrike.', category: 'veteran', statKey: 'wins', target: 35, coinReward: 2500, xpReward: 3000, iconName: 'trophy' },
+  { id: 'ach_bomb_expert', title: 'Experto en Explosivos', description: 'Planta o desactiva 5 bombas C4.', category: 'tactical', statKey: 'plants', target: 5, coinReward: 750, xpReward: 900, iconName: 'flame' },
+  { id: 'ach_arms_dealer', title: 'Coleccionista de Arsenal', description: 'Desbloquea o posee al menos 15 skins de armas.', category: 'veteran', statKey: 'ownedSkins', target: 15, coinReward: 1500, xpReward: 2000, iconName: 'box' },
+  { id: 'ach_skin_magnate', title: 'Magnate de Skins', description: 'Reúne una colección de 35 skins únicas en tu arsenal.', category: 'veteran', statKey: 'ownedSkins', target: 35, coinReward: 3200, xpReward: 3800, iconName: 'box' },
 ];
+
+
 

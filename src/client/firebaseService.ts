@@ -7,6 +7,7 @@ import {
   getRedirectResult,
   setPersistence,
   browserLocalPersistence,
+  indexedDBLocalPersistence,
   signOut,
   onAuthStateChanged,
   type User,
@@ -27,11 +28,19 @@ import {
   getDocs,
   onSnapshot,
   writeBatch,
+  runTransaction,
   serverTimestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { CREATOR_EMAIL, SKINS, ACHIEVEMENTS, type WeaponId } from '../shared/gameData';
+import {
+  CREATOR_EMAIL,
+  SKINS,
+  ACHIEVEMENTS,
+  VIP_DAILY_COINS,
+  VIP_SKIN_IDS,
+  type WeaponId,
+} from '../shared/gameData';
 
 const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
@@ -41,6 +50,17 @@ export const auth = getAuth(app);
 auth.useDeviceLanguage();
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
 
 export enum OperationType {
   CREATE = 'create',
@@ -89,6 +109,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 export interface PlayerProfile {
   uid: string;
+  numericUid?: number;
   username: string;
   mmr: number;
   xp: number;
@@ -103,7 +124,10 @@ export interface PlayerProfile {
   clanId?: string;
   clanTag?: string;
   avatarUrl?: string;
+  selectedCharacter?: string;
   role?: 'player' | 'creator';
+  isVip?: boolean;
+  vipLastClaimDay?: string;
   banned?: boolean;
   banReason?: string;
   equippedSkins: Record<string, string>;
@@ -117,6 +141,25 @@ export interface PlayerProfile {
     plantsOrDefuses: number;
     claimed: string[];
   };
+}
+
+export interface FriendRecord {
+  uid: string;
+  numericUid?: number;
+  username: string;
+  mmr: number;
+  avatarUrl?: string;
+  clanTag?: string;
+  role?: 'player' | 'creator';
+  addedAt?: unknown;
+}
+
+export interface BanRecordDoc {
+  uid: string;
+  username: string;
+  reason: string;
+  bannedBy: string;
+  bannedAt?: unknown;
 }
 
 export function isCreatorUser(user?: User | null): boolean {
@@ -133,6 +176,15 @@ export function isCreatorProfile(profile?: PlayerProfile | null): boolean {
     return true;
   }
   return false;
+}
+
+export function formatNumericUid(profile?: { numericUid?: number; uid?: string; role?: string } | null): string {
+  if (profile?.numericUid && Number.isFinite(profile.numericUid)) {
+    return String(profile.numericUid);
+  }
+  if (profile?.role === 'creator') return '1';
+  if (profile?.uid && /^\d+$/.test(profile.uid)) return profile.uid;
+  return 'Invitado';
 }
 
 export async function getAuthIdToken(): Promise<string | null> {
@@ -170,6 +222,7 @@ export interface ClanDoc {
   leaderId: string;
   memberCount: number;
   totalMmr: number;
+  xp?: number;
   requiredRole?: string;
 }
 
@@ -217,6 +270,7 @@ const DEFAULT_EQUIPPED: Record<string, string> = {
   nova: 'nova_default',
   xm1014: 'xm1014_default',
   deagle: 'deagle_default',
+  r8: 'r8_default',
   usp: 'usp_default',
   glock: 'glock_default',
   dualies: 'dualies_default',
@@ -228,19 +282,47 @@ const DEFAULT_EQUIPPED: Record<string, string> = {
   ump45: 'ump45_default',
   bizon: 'bizon_default',
   p90: 'p90_default',
+  vector: 'vector_default',
+  mag7: 'mag7_default',
   knife: 'knife_default',
   butterfly: 'butterfly_default',
   m9bayonet: 'm9bayonet_default',
   talon: 'talon_default',
+  stiletto: 'stiletto_default',
 };
 
+export function normalizeInitialMmr(
+  mmr: number | undefined,
+  stats?: { wins?: number; losses?: number; kills?: number; deaths?: number }
+): number {
+  if (mmr === undefined || mmr === null || !Number.isFinite(mmr)) return 0;
+  if (
+    mmr === 1000 &&
+    (stats?.wins || 0) === 0 &&
+    (stats?.losses || 0) === 0 &&
+    (stats?.kills || 0) === 0 &&
+    (stats?.deaths || 0) === 0
+  ) {
+    return 0;
+  }
+  return Math.max(0, Math.min(10000, Math.round(mmr)));
+}
+
 const DEFAULT_OWNED = SKINS.filter((s) => s.price === 0).map((s) => s.id);
+
+export function getTodayDayKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function createDefaultGuestProfile(username = 'Operador'): PlayerProfile {
   return {
     uid: `guest_${Math.random().toString(36).slice(2, 9)}`,
     username,
-    mmr: 1000,
+    mmr: 0, // Competitive starts at Bronce I (0 MMR)
     xp: 0,
     coins: 800,
     wins: 0,
@@ -251,7 +333,9 @@ export function createDefaultGuestProfile(username = 'Operador'): PlayerProfile 
     plants: 0,
     defuses: 0,
     avatarUrl: 'preset:ct_alpha',
+    selectedCharacter: 'recruit',
     role: 'player',
+    isVip: false,
     banned: false,
     equippedSkins: { ...DEFAULT_EQUIPPED },
     ownedSkins: [...DEFAULT_OWNED],
@@ -274,20 +358,62 @@ export async function consumeGoogleRedirect(): Promise<User | null> {
   }
 }
 
-export async function loginWithGoogle(): Promise<User> {
+async function ensureAuthPersistence(): Promise<void> {
   try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
     try {
       await setPersistence(auth, browserLocalPersistence);
     } catch {
       // Ignore storage persistence restriction in sandboxed frames
     }
+  }
+}
+
+export async function loginWithGoogle(): Promise<User | null> {
+  await ensureAuthPersistence();
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+  if (isMobileDevice) {
+    try {
+      const res = await signInWithPopup(auth, googleProvider);
+      return res.user;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user') {
+        throw new Error('Cerraste la ventana de Google antes de completar el acceso.');
+      }
+      if (code === 'auth/unauthorized-domain') {
+        throw new Error(`Este dominio (${window.location.hostname}) no está autorizado en Firebase Auth.`);
+      }
+      // On mobile browsers popups are frequently blocked or stripped; auto-fallback to redirect flow
+      sessionStorage.setItem('cubostrike_redirect_pending', '1');
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+  }
+
+  try {
     const res = await signInWithPopup(auth, googleProvider);
     return res.user;
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code || '';
     const msg = (err as { message?: string })?.message || '';
-    if (code === 'auth/popup-blocked') {
-      throw new Error('El navegador bloqueó la ventana emergente de Google. Usa "Acceso alternativo" o permite ventanas emergentes.');
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/missing-initial-state' ||
+      code === 'auth/web-storage-unsupported' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        sessionStorage.setItem('cubostrike_redirect_pending', '1');
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      } catch {
+        throw new Error('El navegador bloqueó la ventana emergente de Google. Usa "Acceso alternativo" o abre en pestaña normal.');
+      }
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       throw new Error('Cerraste la ventana de Google antes de completar el acceso.');
@@ -295,20 +421,46 @@ export async function loginWithGoogle(): Promise<User> {
     if (code === 'auth/unauthorized-domain') {
       throw new Error(`Este dominio (${window.location.hostname}) no está autorizado en Firebase Auth.`);
     }
-    if (code === 'auth/missing-initial-state' || code === 'auth/web-storage-unsupported') {
-      throw new Error('El navegador restringió el almacenamiento de sesión de la ventana emergente. Prueba el botón "Acceso alternativo" o abre en pestaña normal.');
-    }
     const detail = code || msg ? ` (${code || msg.slice(0, 80)})` : '';
     throw new Error(`No se pudo iniciar sesión con Google${detail}.`);
   }
 }
 
 export async function loginWithGoogleRedirect(): Promise<void> {
+  await ensureAuthPersistence();
   await signInWithRedirect(auth, googleProvider);
 }
 
 export async function logoutUser(): Promise<void> {
   await signOut(auth);
+}
+
+async function assignSequentialNumericUid(isCreator: boolean): Promise<number> {
+  if (isCreator) return 1;
+  const counterRef = doc(db, 'counters', 'players');
+  try {
+    const assigned = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(counterRef);
+      if (!snap.exists()) {
+        tx.set(counterRef, {
+          nextUid: 2,
+          updatedAt: serverTimestamp(),
+        });
+        return 2;
+      }
+      const currentNext = Number((snap.data() as { nextUid?: number }).nextUid || 2);
+      const nextVal = Math.max(2, currentNext + 1);
+      tx.update(counterRef, {
+        nextUid: nextVal,
+        updatedAt: serverTimestamp(),
+      });
+      return nextVal;
+    });
+    return assigned;
+  } catch (err) {
+    console.warn('No se pudo asignar UID secuencial vía transacción:', err);
+    return 2;
+  }
 }
 
 const inFlightProfileLoads = new Map<string, Promise<PlayerProfile>>();
@@ -322,7 +474,6 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
     const ref = doc(db, 'players', user.uid);
     const creatorAccount = isCreatorUser(user);
 
-    // Check cached profile first for instant start / offline tolerance
     let cachedProfile: PlayerProfile | null = null;
     try {
       const raw = localStorage.getItem(`cubostrike_profile_${user.uid}`);
@@ -350,7 +501,14 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           throw new Error(`Tu cuenta está baneada de CuboStrike. Motivo: ${existing.banReason || 'Infracción de reglas'}`);
         }
         const mergedSkins = { ...DEFAULT_EQUIPPED, ...(existing.equippedSkins || {}) };
-        const mergedOwned = Array.from(new Set([...DEFAULT_OWNED, ...(existing.ownedSkins || [])]));
+        const isVipActive = Boolean(existing.isVip);
+        const mergedOwned = Array.from(
+          new Set([
+            ...DEFAULT_OWNED,
+            ...(existing.ownedSkins || []),
+            ...(isVipActive ? VIP_SKIN_IDS : []),
+          ])
+        ).slice(0, 500);
         const resolvedRole: 'player' | 'creator' = creatorAccount ? 'creator' : existing.role === 'creator' ? 'creator' : 'player';
         const resolvedAvatar =
           existing.avatarUrl ||
@@ -358,14 +516,42 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           user.photoURL ||
           'preset:ct_alpha';
 
+        let resolvedNumericUid = existing.numericUid;
+        const patchOnLoad: Record<string, unknown> = {};
+        if (creatorAccount && resolvedNumericUid !== 1) {
+          resolvedNumericUid = 1;
+          patchOnLoad.numericUid = 1;
+        } else if (!resolvedNumericUid || resolvedNumericUid < 1) {
+          resolvedNumericUid = await assignSequentialNumericUid(creatorAccount);
+          patchOnLoad.numericUid = resolvedNumericUid;
+        }
         if (creatorAccount && existing.role !== 'creator') {
-          updateDoc(ref, { role: 'creator', updatedAt: serverTimestamp() }).catch(() => {});
+          patchOnLoad.role = 'creator';
+        }
+        if (isVipActive && mergedOwned.length > (existing.ownedSkins?.length || 0)) {
+          patchOnLoad.ownedSkins = mergedOwned;
+        }
+        const resolvedMmr = normalizeInitialMmr(existing.mmr, existing);
+        if (resolvedMmr !== existing.mmr) {
+          patchOnLoad.mmr = resolvedMmr;
+        }
+        if (!existing.selectedCharacter) {
+          patchOnLoad.selectedCharacter = 'recruit';
+        }
+        if (Object.keys(patchOnLoad).length > 0) {
+          patchOnLoad.updatedAt = serverTimestamp();
+          updateDoc(ref, patchOnLoad).catch(() => {});
         }
 
         const resolvedProfile: PlayerProfile = {
           ...existing,
+          numericUid: resolvedNumericUid,
+          mmr: resolvedMmr,
           avatarUrl: resolvedAvatar,
+          selectedCharacter: existing.selectedCharacter || 'recruit',
           role: resolvedRole,
+          isVip: isVipActive,
+          vipLastClaimDay: existing.vipLastClaimDay,
           banned: Boolean(existing.banned),
           equippedSkins: mergedSkins,
           ownedSkins: mergedOwned,
@@ -392,11 +578,13 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
         .trim()
         .slice(0, 20);
       const cleanName = rawName.length >= 2 ? rawName : 'Operador';
+      const assignedNumericUid = await assignSequentialNumericUid(creatorAccount);
 
       const newProfile: PlayerProfile = {
         uid: user.uid,
+        numericUid: assignedNumericUid,
         username: cleanName,
-        mmr: Math.max(0, Math.min(10000, Math.round(guestFallback?.mmr ?? 1000))),
+        mmr: normalizeInitialMmr(guestFallback?.mmr, guestFallback),
         xp: Math.max(0, Math.min(10000000, Math.round(guestFallback?.xp ?? 0))),
         coins: Math.max(900, Math.min(1000000, Math.round(guestFallback?.coins ?? 900))),
         wins: Math.max(0, Math.round(guestFallback?.wins ?? 0)),
@@ -407,12 +595,14 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
         plants: Math.max(0, Math.round(guestFallback?.plants ?? 0)),
         defuses: Math.max(0, Math.round(guestFallback?.defuses ?? 0)),
         avatarUrl: (user.photoURL || guestFallback?.avatarUrl || 'preset:ct_alpha').slice(0, 47000),
+        selectedCharacter: guestFallback?.selectedCharacter || 'recruit',
         role: creatorAccount ? 'creator' : 'player',
+        isVip: false,
         banned: false,
         equippedSkins: { ...DEFAULT_EQUIPPED, ...(guestFallback?.equippedSkins || {}) },
-        ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 450),
-        claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 30),
-        claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 30),
+        ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 500),
+        claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 80),
+        claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 40),
         dailyMissions: {
           kills: Math.max(0, Math.round(guestFallback?.dailyMissions?.kills ?? 0)),
           headshots: Math.max(0, Math.round(guestFallback?.dailyMissions?.headshots ?? 0)),
@@ -437,9 +627,11 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
       if (err instanceof Error && err.message.startsWith('Tu cuenta está baneada')) {
         throw err;
       }
-      // If client is offline or backend is temporarily unreachable, fallback gracefully to cached/local profile
       if (cachedProfile && cachedProfile.uid === user.uid) {
-        if (creatorAccount) cachedProfile.role = 'creator';
+        if (creatorAccount) {
+          cachedProfile.role = 'creator';
+          cachedProfile.numericUid = 1;
+        }
         return cachedProfile;
       }
 
@@ -456,8 +648,9 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           .slice(0, 20);
         const fallbackProfile: PlayerProfile = {
           uid: user.uid,
+          numericUid: creatorAccount ? 1 : guestFallback?.numericUid,
           username: rawName.length >= 2 ? rawName : 'Operador',
-          mmr: Math.max(0, Math.min(10000, Math.round(guestFallback?.mmr ?? 1000))),
+          mmr: normalizeInitialMmr(guestFallback?.mmr, guestFallback),
           xp: Math.max(0, Math.min(10000000, Math.round(guestFallback?.xp ?? 0))),
           coins: Math.max(900, Math.min(1000000, Math.round(guestFallback?.coins ?? 900))),
           wins: Math.max(0, Math.round(guestFallback?.wins ?? 0)),
@@ -468,12 +661,13 @@ export async function getOrCreatePlayerProfile(user: User, guestFallback?: Playe
           plants: Math.max(0, Math.round(guestFallback?.plants ?? 0)),
           defuses: Math.max(0, Math.round(guestFallback?.defuses ?? 0)),
           avatarUrl: (user.photoURL || guestFallback?.avatarUrl || 'preset:ct_alpha').slice(0, 47000),
+          selectedCharacter: guestFallback?.selectedCharacter || 'recruit',
           role: creatorAccount ? 'creator' : 'player',
           banned: false,
           equippedSkins: { ...DEFAULT_EQUIPPED, ...(guestFallback?.equippedSkins || {}) },
-          ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 450),
-          claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 30),
-          claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 30),
+          ownedSkins: Array.from(new Set([...DEFAULT_OWNED, ...(guestFallback?.ownedSkins || [])])).slice(0, 500),
+          claimedRewards: (guestFallback?.claimedRewards ?? []).slice(0, 80),
+          claimedAchievements: (guestFallback?.claimedAchievements ?? []).slice(0, 40),
           dailyMissions: {
             kills: Math.max(0, Math.round(guestFallback?.dailyMissions?.kills ?? 0)),
             headshots: Math.max(0, Math.round(guestFallback?.dailyMissions?.headshots ?? 0)),
@@ -511,7 +705,10 @@ export async function savePlayerProfile(profile: PlayerProfile, patch: Partial<P
   const ref = doc(db, 'players', auth.currentUser.uid);
   try {
     const safePatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (patch.username !== undefined) safePatch.username = patch.username.trim().slice(0, 24) || 'Operador';
+    if (patch.username !== undefined) {
+      const cleanU = patch.username.trim().slice(0, 24);
+      safePatch.username = cleanU.length >= 2 ? cleanU : 'Operador';
+    }
     if (patch.mmr !== undefined) safePatch.mmr = Math.max(0, Math.min(10000, Math.round(patch.mmr)));
     if (patch.xp !== undefined) safePatch.xp = Math.max(0, Math.min(10000000, Math.round(patch.xp)));
     if (patch.coins !== undefined) safePatch.coins = Math.max(0, Math.min(1000000, Math.round(patch.coins)));
@@ -523,13 +720,20 @@ export async function savePlayerProfile(profile: PlayerProfile, patch: Partial<P
     if (patch.plants !== undefined) safePatch.plants = Math.max(0, Math.round(patch.plants));
     if (patch.defuses !== undefined) safePatch.defuses = Math.max(0, Math.round(patch.defuses));
     if (patch.avatarUrl !== undefined) safePatch.avatarUrl = patch.avatarUrl.slice(0, 47500);
+    if (patch.selectedCharacter !== undefined) safePatch.selectedCharacter = patch.selectedCharacter.slice(0, 40);
     if (patch.equippedSkins !== undefined) safePatch.equippedSkins = patch.equippedSkins;
-    if (patch.ownedSkins !== undefined) safePatch.ownedSkins = patch.ownedSkins.slice(0, 450);
-    if (patch.claimedRewards !== undefined) safePatch.claimedRewards = patch.claimedRewards.slice(0, 30);
+    if (patch.ownedSkins !== undefined) safePatch.ownedSkins = patch.ownedSkins.slice(0, 500);
+    if (patch.claimedRewards !== undefined) safePatch.claimedRewards = patch.claimedRewards.slice(0, 80);
     if (patch.claimedAchievements !== undefined) safePatch.claimedAchievements = patch.claimedAchievements.slice(0, 40);
     if (patch.dailyMissions !== undefined) safePatch.dailyMissions = patch.dailyMissions;
     if (patch.clanId !== undefined) safePatch.clanId = patch.clanId.slice(0, 64);
-    if (patch.clanTag !== undefined) safePatch.clanTag = patch.clanTag.slice(0, 6);
+    if (patch.clanTag !== undefined) safePatch.clanTag = patch.clanTag.slice(0, 8);
+    if (patch.vipLastClaimDay !== undefined && (profile.isVip || merged.isVip)) {
+      safePatch.vipLastClaimDay = patch.vipLastClaimDay.slice(0, 16);
+    }
+    if (patch.isVip !== undefined && isCreatorUser(auth.currentUser)) {
+      safePatch.isVip = Boolean(patch.isVip);
+    }
 
     await updateDoc(ref, safePatch);
   } catch (err) {
@@ -540,10 +744,19 @@ export async function savePlayerProfile(profile: PlayerProfile, patch: Partial<P
       errMsg.includes('unavailable') ||
       errMsg.includes('timeout')
     ) {
-      // Quietly allow local storage profile to hold state until connection recovers
       return;
     }
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchPlayerProfileByUid(targetUid: string): Promise<PlayerProfile | null> {
+  if (!auth.currentUser) return null;
+  try {
+    const snap = await getDoc(doc(db, 'players', targetUid));
+    return snap.exists() ? (snap.data() as PlayerProfile) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -551,11 +764,22 @@ export async function fetchAllPlayersForCreator(): Promise<PlayerProfile[]> {
   if (!auth.currentUser || !isCreatorUser(auth.currentUser)) return [];
   const path = 'players';
   try {
-    const q = query(collection(db, 'players'), orderBy('mmr', 'desc'), limit(60));
+    const q = query(collection(db, 'players'), orderBy('mmr', 'desc'), limit(100));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as PlayerProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchBannedRecordsForCreator(): Promise<BanRecordDoc[]> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'bans'), limit(100)));
+    return snap.docs.map((d) => d.data() as BanRecordDoc);
+  } catch (err) {
+    console.warn('No se pudo cargar la lista de baneos:', err);
+    return [];
   }
 }
 
@@ -564,21 +788,26 @@ export async function banPlayerInDb(targetUid: string, targetUsername: string, r
     throw new Error('Solo el Creador verificado puede banear jugadores.');
   }
   const cleanReason = reason.trim().slice(0, 200) || 'Infracción de normas de CuboStrike';
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'bans', targetUid), {
-    uid: targetUid,
-    username: targetUsername.slice(0, 24) || 'Operador',
-    reason: cleanReason,
-    bannedBy: auth.currentUser.uid,
-    bannedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'players', targetUid), {
-    banned: true,
-    banReason: cleanReason,
-    updatedAt: serverTimestamp(),
-  });
+  const cleanName = targetUsername.trim().slice(0, 24) || 'Operador';
+  const safeName = cleanName.length >= 2 ? cleanName : 'Operador';
+
   try {
-    await batch.commit();
+    await setDoc(doc(db, 'bans', targetUid), {
+      uid: targetUid,
+      username: safeName,
+      reason: cleanReason,
+      bannedBy: auth.currentUser.uid,
+      bannedAt: serverTimestamp(),
+    });
+    const playerRef = doc(db, 'players', targetUid);
+    const pSnap = await getDoc(playerRef).catch(() => null);
+    if (pSnap?.exists()) {
+      await updateDoc(playerRef, {
+        banned: true,
+        banReason: cleanReason,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `bans/${targetUid}`);
   }
@@ -588,15 +817,17 @@ export async function unbanPlayerInDb(targetUid: string): Promise<void> {
   if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
     throw new Error('Solo el Creador verificado puede desbanear jugadores.');
   }
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'bans', targetUid));
-  batch.update(doc(db, 'players', targetUid), {
-    banned: false,
-    banReason: '',
-    updatedAt: serverTimestamp(),
-  });
   try {
-    await batch.commit();
+    await deleteDoc(doc(db, 'bans', targetUid)).catch(() => {});
+    const playerRef = doc(db, 'players', targetUid);
+    const pSnap = await getDoc(playerRef).catch(() => null);
+    if (pSnap?.exists()) {
+      await updateDoc(playerRef, {
+        banned: false,
+        banReason: '',
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `bans/${targetUid}`);
   }
@@ -604,7 +835,7 @@ export async function unbanPlayerInDb(targetUid: string): Promise<void> {
 
 export async function grantPlayerResourcesInDb(
   targetUid: string,
-  patch: { coins?: number; mmr?: number; ownedSkins?: string[] }
+  patch: { coins?: number; mmr?: number; ownedSkins?: string[]; isVip?: boolean }
 ): Promise<void> {
   if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
     throw new Error('Solo el Creador verificado puede otorgar recompensas.');
@@ -613,12 +844,59 @@ export async function grantPlayerResourcesInDb(
   const updateData: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (patch.coins !== undefined) updateData.coins = Math.max(0, Math.min(1000000, Math.round(patch.coins)));
   if (patch.mmr !== undefined) updateData.mmr = Math.max(0, Math.min(10000, Math.round(patch.mmr)));
-  if (patch.ownedSkins !== undefined) updateData.ownedSkins = patch.ownedSkins.slice(0, 450);
+  if (patch.ownedSkins !== undefined) updateData.ownedSkins = patch.ownedSkins.slice(0, 500);
+  if (patch.isVip !== undefined) updateData.isVip = Boolean(patch.isVip);
   try {
     await updateDoc(doc(db, 'players', targetUid), updateData);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
+}
+
+export async function grantPlayerVipInDb(
+  targetUid: string,
+  enableVip: boolean,
+  currentOwnedSkins: string[] = []
+): Promise<string[]> {
+  if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
+    throw new Error('Solo el Creador verificado puede activar o quitar el VIP.');
+  }
+  const nextOwned = enableVip
+    ? Array.from(new Set([...DEFAULT_OWNED, ...currentOwnedSkins, ...VIP_SKIN_IDS])).slice(0, 500)
+    : currentOwnedSkins.slice(0, 500);
+
+  const path = `players/${targetUid}`;
+  try {
+    await updateDoc(doc(db, 'players', targetUid), {
+      isVip: enableVip,
+      ...(enableVip ? { ownedSkins: nextOwned } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    return nextOwned;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function claimDailyVipCoinsInDb(profile: PlayerProfile): Promise<PlayerProfile> {
+  if (!profile.isVip) {
+    throw new Error('Necesitas ser VIP para reclamar las 500 CuboCoins diarias.');
+  }
+  const today = getTodayDayKey();
+  if (profile.vipLastClaimDay === today) {
+    throw new Error('Ya reclamaste tus 500 CuboCoins VIP de hoy. Vuelve mañana.');
+  }
+  const nextCoins = Math.min(1000000, profile.coins + VIP_DAILY_COINS);
+  const updated: PlayerProfile = {
+    ...profile,
+    coins: nextCoins,
+    vipLastClaimDay: today,
+  };
+  await savePlayerProfile(profile, {
+    coins: nextCoins,
+    vipLastClaimDay: today,
+  });
+  return updated;
 }
 
 export async function recordMatchResult(
@@ -675,6 +953,21 @@ export async function recordMatchResult(
         coinsEarned: data.coinsEarned,
         createdAt: serverTimestamp(),
       });
+
+      if (profile.clanId) {
+        const clanRef = doc(db, 'clans', profile.clanId);
+        const clanSnap = await getDoc(clanRef).catch(() => null);
+        if (clanSnap?.exists()) {
+          const clanData = clanSnap.data() as ClanDoc;
+          const nextClanXp = Math.min(10000000, (clanData.xp || 0) + Math.max(50, Math.round(data.xpEarned)));
+          const nextClanMmr = Math.max(0, Math.min(500000, (clanData.totalMmr || 0) + data.mmrDelta));
+          await updateDoc(clanRef, {
+            xp: nextClanXp,
+            totalMmr: nextClanMmr,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
     } catch (err) {
       console.warn('No se pudo guardar el historial de partida en la nube:', err);
     }
@@ -682,11 +975,11 @@ export async function recordMatchResult(
   return nextProfile;
 }
 
-export async function fetchLeaderboard(): Promise<PlayerProfile[]> {
+export async function fetchLeaderboard(maxCount = 50): Promise<PlayerProfile[]> {
   if (!auth.currentUser) return [];
   const path = 'players';
   try {
-    const q = query(collection(db, 'players'), orderBy('mmr', 'desc'), limit(20));
+    const q = query(collection(db, 'players'), orderBy('mmr', 'desc'), limit(maxCount));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as PlayerProfile);
   } catch (err) {
@@ -711,12 +1004,108 @@ export async function fetchMyMatches(): Promise<MatchRecordDoc[]> {
   }
 }
 
+// --- Friends API ---
+export async function searchPlayersByNameOrUid(rawQuery: string): Promise<PlayerProfile[]> {
+  if (!auth.currentUser) return [];
+  const clean = rawQuery.trim().replace(/^#/, '');
+  if (!clean) return [];
+
+  const results = new Map<string, PlayerProfile>();
+  try {
+    if (/^\d+$/.test(clean)) {
+      const targetNum = Number(clean);
+      const qNum = query(collection(db, 'players'), where('numericUid', '==', targetNum), limit(10));
+      const snapNum = await getDocs(qNum);
+      for (const d of snapNum.docs) {
+        const p = d.data() as PlayerProfile;
+        results.set(p.uid, p);
+      }
+      if (targetNum === 1) {
+        const qCreator = query(collection(db, 'players'), where('role', '==', 'creator'), limit(5));
+        const snapCreator = await getDocs(qCreator);
+        for (const d of snapCreator.docs) {
+          const p = d.data() as PlayerProfile;
+          results.set(p.uid, { ...p, numericUid: 1 });
+        }
+      }
+    }
+
+    const qAll = query(collection(db, 'players'), orderBy('mmr', 'desc'), limit(80));
+    const snapAll = await getDocs(qAll);
+    const lower = clean.toLowerCase();
+    for (const d of snapAll.docs) {
+      const p = d.data() as PlayerProfile;
+      const numStr = formatNumericUid(p);
+      if (
+        p.username.toLowerCase().includes(lower) ||
+        p.uid.toLowerCase() === lower ||
+        numStr === clean
+      ) {
+        results.set(p.uid, p);
+      }
+    }
+    return [...results.values()];
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'players');
+  }
+}
+
+export async function fetchFriends(myUid: string): Promise<FriendRecord[]> {
+  if (!auth.currentUser) return [];
+  const path = `players/${myUid}/friends`;
+  try {
+    const q = query(collection(db, 'players', myUid, 'friends'), orderBy('addedAt', 'desc'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as FriendRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function addFriendInDb(
+  myUid: string,
+  target: Pick<PlayerProfile, 'uid' | 'username' | 'mmr'> &
+    Partial<Pick<PlayerProfile, 'numericUid' | 'avatarUrl' | 'clanTag' | 'role'>>
+): Promise<FriendRecord> {
+  if (!auth.currentUser) throw new Error('Inicia sesión con Google para agregar amigos.');
+  if (target.uid === myUid) throw new Error('No puedes agregarte a ti mismo.');
+  const path = `players/${myUid}/friends/${target.uid}`;
+  const friendData: FriendRecord = {
+    uid: target.uid,
+    ...(target.numericUid ? { numericUid: target.numericUid } : {}),
+    username: target.username.slice(0, 24),
+    mmr: Math.max(0, Math.min(10000, Math.round(target.mmr || 0))),
+    ...(target.avatarUrl ? { avatarUrl: target.avatarUrl.slice(0, 47500) } : {}),
+    ...(target.clanTag ? { clanTag: target.clanTag.slice(0, 8) } : {}),
+    role: target.role === 'creator' ? 'creator' : 'player',
+  };
+  try {
+    await setDoc(doc(db, 'players', myUid, 'friends', target.uid), {
+      ...friendData,
+      addedAt: serverTimestamp(),
+    });
+    return friendData;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeFriendInDb(myUid: string, friendUid: string): Promise<void> {
+  if (!auth.currentUser) return;
+  const path = `players/${myUid}/friends/${friendUid}`;
+  try {
+    await deleteDoc(doc(db, 'players', myUid, 'friends', friendUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 // --- Clans API ---
 export async function fetchClans(): Promise<ClanDoc[]> {
   if (!auth.currentUser) return [];
   const path = 'clans';
   try {
-    const q = query(collection(db, 'clans'), orderBy('totalMmr', 'desc'), limit(20));
+    const q = query(collection(db, 'clans'), orderBy('totalMmr', 'desc'), limit(25));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as ClanDoc);
   } catch (err) {
@@ -745,6 +1134,7 @@ export async function createClan(
     leaderId: uid,
     memberCount: 1,
     totalMmr: profile.mmr,
+    xp: 0,
     requiredRole: input.requiredRole || 'any',
   };
 
@@ -832,6 +1222,29 @@ export async function leaveClan(profile: PlayerProfile, clan: ClanDoc): Promise<
   }
 }
 
+export async function claimClanLevelRewardInDb(
+  profile: PlayerProfile,
+  level: number,
+  coinReward: number
+): Promise<PlayerProfile> {
+  const key = `clan_lvl_${level}`;
+  if (profile.claimedRewards.includes(key)) {
+    throw new Error('Ya reclamaste esta recompensa de nivel de clan.');
+  }
+  const nextClaimed = [...profile.claimedRewards, key];
+  const nextCoins = Math.min(1000000, profile.coins + coinReward);
+  const updated: PlayerProfile = {
+    ...profile,
+    coins: nextCoins,
+    claimedRewards: nextClaimed,
+  };
+  await savePlayerProfile(profile, {
+    coins: nextCoins,
+    claimedRewards: nextClaimed,
+  });
+  return updated;
+}
+
 export async function fetchClanMembers(clanId: string): Promise<ClanMemberDoc[]> {
   if (!auth.currentUser) return [];
   const path = `clans/${clanId}/members`;
@@ -892,11 +1305,16 @@ export async function assignCustomTagInDb(targetUid: string, customTag: string):
   if (!auth.currentUser || !isCreatorUser(auth.currentUser)) {
     throw new Error('Solo el Creador puede asignar etiquetas exclusivas.');
   }
-  const cleanTag = customTag.trim().slice(0, 6);
-  await updateDoc(doc(db, 'players', targetUid), {
-    clanTag: cleanTag,
-    updatedAt: serverTimestamp(),
-  });
+  const cleanTag = customTag.trim().toUpperCase().slice(0, 8);
+  const path = `players/${targetUid}`;
+  try {
+    await updateDoc(doc(db, 'players', targetUid), {
+      clanTag: cleanTag,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
 }
 
 export async function createPromoCodeInDb(code: string, coins: number, maxUses: number): Promise<void> {
@@ -904,13 +1322,18 @@ export async function createPromoCodeInDb(code: string, coins: number, maxUses: 
     throw new Error('Solo el Creador puede crear códigos promocionales.');
   }
   const cleanCode = code.trim().toUpperCase().slice(0, 16);
-  await setDoc(doc(db, 'promoCodes', cleanCode), {
-    code: cleanCode,
-    coins: Math.max(100, Math.min(50000, coins)),
-    maxUses: Math.max(1, Math.min(1000, maxUses)),
-    usedCount: 0,
-    createdAt: serverTimestamp(),
-  });
+  const path = `promoCodes/${cleanCode}`;
+  try {
+    await setDoc(doc(db, 'promoCodes', cleanCode), {
+      code: cleanCode,
+      coins: Math.max(100, Math.min(50000, coins)),
+      maxUses: Math.max(1, Math.min(1000, maxUses)),
+      usedCount: 0,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 export interface PromoCodeDoc {
@@ -937,7 +1360,12 @@ export async function deletePromoCodeInDb(code: string): Promise<void> {
     throw new Error('Solo el Creador puede eliminar códigos promocionales.');
   }
   const cleanCode = code.trim().toUpperCase().slice(0, 16);
-  await deleteDoc(doc(db, 'promoCodes', cleanCode));
+  const path = `promoCodes/${cleanCode}`;
+  try {
+    await deleteDoc(doc(db, 'promoCodes', cleanCode));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
 }
 
 export async function redeemPromoCodeInDb(
@@ -1034,5 +1462,3 @@ export async function claimAchievementRewardInDb(
 
   return { coinsEarned: ach.coinReward, xpEarned: ach.xpReward, updatedProfile };
 }
-
-

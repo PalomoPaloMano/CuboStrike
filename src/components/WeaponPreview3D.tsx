@@ -55,22 +55,34 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
     camera.position.set(0.68, 0.28, 0.88);
     camera.lookAt(0, 0, 0);
 
-    const key = new THREE.DirectionalLight(0xfff3d6, 2.2);
+    const key = new THREE.DirectionalLight(0xfff3d6, 2.35);
     key.position.set(2, 3, 2);
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x38bdf8, 1.3);
-    rim.position.set(-2, 1, -2);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 1.5);
+    rim.position.set(-2.2, 1.4, -2);
     scene.add(rim);
 
-    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.8));
+    const fill = new THREE.DirectionalLight(0xf59e0b, 0.65);
+    fill.position.set(1.5, -1.2, -1.5);
+    scene.add(fill);
+
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.9));
 
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.5, 0.04, 24),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
+      new THREE.CylinderGeometry(0.45, 0.5, 0.04, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.78, roughness: 0.25 })
     );
     pedestal.position.y = -0.26;
     scene.add(pedestal);
+
+    const pedestalRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.455, 0.01, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+    );
+    pedestalRing.rotation.x = Math.PI / 2;
+    pedestalRing.position.y = -0.238;
+    scene.add(pedestalRing);
 
     const holder = new THREE.Group();
     scene.add(holder);
@@ -97,9 +109,17 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
     const onUp = () => {
       dragging = false;
     };
+    let zoomFactor = 1;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomFactor = Math.max(0.68, Math.min(1.55, zoomFactor + e.deltaY * 0.0008));
+      camera.position.set(0.68 * zoomFactor, 0.28 * zoomFactor, 0.88 * zoomFactor);
+      camera.lookAt(0, 0, 0);
+    };
 
     const dom = renderer.domElement;
     dom.addEventListener('pointerdown', onDown);
+    dom.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
 
@@ -154,6 +174,7 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       dom.removeEventListener('pointerdown', onDown);
+      dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('resize', handleResize);
@@ -172,19 +193,25 @@ export function WeaponPreview3D({ weaponId, skinId }: WeaponPreview3DProps) {
     const scale =
       weaponId === 'awp' || weaponId === 'scout' || weaponId === 'scar20' || weaponId === 'm249' || weaponId === 'negev'
         ? 0.85
-        : weaponId === 'knife' || weaponId === 'butterfly' || weaponId === 'm9bayonet' || weaponId === 'talon'
+        : weaponId === 'knife' ||
+          weaponId === 'butterfly' ||
+          weaponId === 'm9bayonet' ||
+          weaponId === 'talon' ||
+          weaponId === 'stiletto'
         ? 1.75
         : weaponId === 'gloves'
         ? 1.35
         : weaponId === 'deagle' ||
+          weaponId === 'r8' ||
           weaponId === 'usp' ||
           weaponId === 'glock' ||
           weaponId === 'dualies' ||
           weaponId === 'cz75' ||
           weaponId === 'fiveseven' ||
           weaponId === 'mac10' ||
-          weaponId === 'mp7'
-        ? 1.48
+          weaponId === 'mp7' ||
+          weaponId === 'vector'
+        ? 1.44
         : 1.12;
     mesh.scale.setScalar(scale);
     holder.add(mesh);

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Crosshair, ChevronRight, Shield, Mic, Sparkles } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { audioFX } from '../client/audio';
 
 interface IntroSplashProps {
   onFinish: () => void;
 }
 
-const INTRO_DURATION_MS = 4800;
+const INTRO_DURATION_MS = 3200;
 
 export function IntroSplash({ onFinish }: IntroSplashProps) {
   const [progress, setProgress] = useState(0);
@@ -27,7 +27,7 @@ export function IntroSplash({ onFinish }: IntroSplashProps) {
         raf = requestAnimationFrame(step);
       } else {
         setExiting(true);
-        finishTimer = window.setTimeout(() => onFinishRef.current(), 480);
+        finishTimer = window.setTimeout(() => onFinishRef.current(), 380);
       }
     };
     raf = requestAnimationFrame(step);
@@ -41,116 +41,138 @@ export function IntroSplash({ onFinish }: IntroSplashProps) {
   const handleSkip = () => {
     audioFX.playUiTick(920);
     setExiting(true);
-    setTimeout(() => onFinishRef.current(), 240);
+    setTimeout(() => onFinishRef.current(), 220);
   };
 
   const statusText =
-    progress < 25
-      ? 'Inicializando motor 3D voxel...'
-      : progress < 55
-      ? 'Cargando 10 mapas tácticos al azar...'
-      : progress < 84
-      ? 'Sincronizando skins, armas y chat de voz...'
-      : 'Escuadrón listo · Entrando a CuboStrike';
+    progress < 30
+      ? 'Inicializando motor táctico voxel 3D...'
+      : progress < 65
+      ? 'Cargando 10 mapas ampliados y Modo Entrenamiento...'
+      : progress < 90
+      ? 'Sincronizando Ranking Global y 22 rangos...'
+      : 'Escuadrón desplegado · Listo para combatir';
 
   return (
     <AnimatePresence>
       {!exiting && (
         <motion.div
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.05 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          exit={{ opacity: 0, scale: 1.03 }}
+          transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
           className="fixed inset-0 z-50 bg-[#07090D] flex flex-col items-center justify-center overflow-hidden select-none px-6"
         >
-          {/* Animated radial tactical glow */}
+          {/* Controlled ambient radial depth */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.7 }}
-            animate={{ opacity: [0.18, 0.36, 0.24], scale: [0.85, 1.08, 1] }}
-            transition={{ duration: 3.6, ease: 'easeInOut' }}
-            className="absolute w-[540px] h-[540px] rounded-full bg-amber-500/20 blur-3xl pointer-events-none"
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: [0.15, 0.28, 0.2], scale: [0.9, 1.06, 1] }}
+            transition={{ duration: 2.8, ease: 'easeInOut' }}
+            className="absolute w-[620px] h-[620px] rounded-full bg-amber-500/15 blur-3xl pointer-events-none"
           />
 
-          {/* Animated voxel grid backdrop */}
+          {/* Architectural voxel grid */}
           <motion.div
-            initial={{ opacity: 0, scale: 1.18 }}
-            animate={{ opacity: 0.2, scale: 1 }}
-            transition={{ duration: 1.8, ease: 'easeOut' }}
+            initial={{ opacity: 0, scale: 1.1 }}
+            animate={{ opacity: 0.16, scale: 1 }}
+            transition={{ duration: 1.2, ease: 'easeOut' }}
             className="absolute inset-0 pointer-events-none"
             style={{
               backgroundImage:
-                'linear-gradient(to right, rgba(245,158,11,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(245,158,11,0.18) 1px, transparent 1px)',
-              backgroundSize: '48px 48px',
+                'linear-gradient(to right, rgba(245,158,11,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(245,158,11,0.22) 1px, transparent 1px)',
+              backgroundSize: '52px 52px',
             }}
           />
 
-          {/* Horizontal tactical laser sweep */}
+          {/* Precision laser scan sweep */}
           <motion.div
-            initial={{ y: '-50vh', opacity: 0 }}
-            animate={{ y: '50vh', opacity: [0, 0.7, 0] }}
-            transition={{ duration: 2.2, delay: 0.25, ease: 'easeInOut' }}
-            className="absolute inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400 to-transparent pointer-events-none"
+            initial={{ y: '-48vh', opacity: 0 }}
+            animate={{ y: '48vh', opacity: [0, 0.75, 0] }}
+            transition={{ duration: 1.8, delay: 0.15, ease: 'easeInOut' }}
+            className="absolute inset-x-0 h-[1px] bg-gradient-to-r from-transparent via-amber-400 to-transparent pointer-events-none"
           />
 
-          {/* Center Emblem & Sweep */}
-          <div className="relative z-10 flex flex-col items-center text-center max-w-xl w-full">
-            <div className="relative mb-6">
-              <motion.div
-                initial={{ scale: 0.4, opacity: 0 }}
-                animate={{ scale: [0.7, 1.15, 1], opacity: [0, 0.6, 0.25], rotate: 180 }}
-                transition={{ duration: 2.8, ease: 'easeOut' }}
-                className="absolute -inset-4 rounded-3xl border border-amber-500/40 pointer-events-none"
-              />
-              <motion.div
-                initial={{ scale: 0.5, rotate: -65, opacity: 0 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-                className="w-24 h-24 rounded-2xl bg-[#121721] border-2 border-amber-500/80 flex items-center justify-center shadow-2xl shadow-amber-500/25"
-              >
-                <Crosshair className="w-12 h-12 text-amber-400" />
-              </motion.div>
-            </div>
-
+          {/* Center Emblem & Title */}
+          <div className="relative z-10 flex flex-col items-center text-center max-w-2xl w-full">
             <motion.div
-              initial={{ y: 28, opacity: 0, letterSpacing: '0.18em' }}
-              animate={{ y: 0, opacity: 1, letterSpacing: '-0.02em' }}
-              transition={{ delay: 0.35, duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-              className="flex items-baseline justify-center gap-1.5"
+              initial={{ scale: 0.65, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+              className="relative mb-6 w-20 h-20 flex items-center justify-center"
             >
-              <span className="text-5xl sm:text-7xl font-display font-bold text-white">
-                CUBO
-              </span>
-              <span className="text-5xl sm:text-7xl font-display font-bold text-amber-500">
-                STRIKE
-              </span>
+              <motion.svg
+                viewBox="0 0 80 80"
+                className="w-20 h-20 text-amber-400"
+                initial={{ rotate: -45 }}
+                animate={{ rotate: 0 }}
+                transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <rect
+                  x="8"
+                  y="8"
+                  width="64"
+                  height="64"
+                  rx="8"
+                  fill="#121721"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeOpacity="0.7"
+                />
+                <path
+                  d="M40 18V28M40 52V62M18 40H28M52 40H62"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="square"
+                />
+                <rect x="36" y="36" width="8" height="8" fill="#F59E0B" />
+              </motion.svg>
             </motion.div>
 
-            <motion.p
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.85, duration: 0.7 }}
-              className="text-sm sm:text-base text-slate-300 mt-3 max-w-md"
-            >
-              Combate táctico voxel multijugador, skins clásicas y despliegue automático en 10 mapas.
-            </motion.p>
-
-            {/* Feature highlights staged reveal */}
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 1.45, duration: 0.65 }}
-              className="mt-6 grid grid-cols-3 gap-2.5 w-full max-w-md text-[11px]"
+              transition={{ delay: 0.15, duration: 0.5 }}
+              className="text-[11px] uppercase tracking-[0.28em] text-amber-400 font-semibold mb-2"
             >
-              <div className="px-3 py-2 rounded-lg bg-[#121721]/90 border border-white/10 text-slate-200 flex items-center justify-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>10 Mapas al Azar</span>
+              Edición Táctica Ampliada · Temporada 2026
+            </motion.div>
+
+            <motion.h1
+              initial={{ y: 20, opacity: 0, letterSpacing: '0.14em' }}
+              animate={{ y: 0, opacity: 1, letterSpacing: '-0.02em' }}
+              transition={{ delay: 0.25, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+              className="text-5xl sm:text-7xl font-display font-bold leading-none text-balance"
+            >
+              <span className="text-white">CUBO</span>
+              <span className="text-amber-500">STRIKE</span>
+            </motion.h1>
+
+            <motion.p
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.55, duration: 0.55 }}
+              className="text-sm sm:text-base text-slate-300 mt-3 max-w-lg text-balance"
+            >
+              Escenarios 50% más grandes, fase de compra táctica de 20 segundos, entrenamiento libre y clasificación mundial en 22 rangos.
+            </motion.p>
+
+            {/* Clean architectural divider metrics */}
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.85, duration: 0.5 }}
+              className="mt-7 grid grid-cols-3 divide-x divide-white/10 w-full max-w-lg border-y border-white/10 py-3 text-xs"
+            >
+              <div className="px-3">
+                <div className="font-mono-num font-bold text-amber-400 text-sm">10 Mapas +50%</div>
+                <div className="text-slate-400 text-[11px]">Escala Ampliada</div>
               </div>
-              <div className="px-3 py-2 rounded-lg bg-[#121721]/90 border border-white/10 text-slate-200 flex items-center justify-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>Rangos y Clanes</span>
+              <div className="px-3">
+                <div className="font-mono-num font-bold text-white text-sm">22 Rangos</div>
+                <div className="text-slate-400 text-[11px]">Ranking Mundial</div>
               </div>
-              <div className="px-3 py-2 rounded-lg bg-[#121721]/90 border border-white/10 text-slate-200 flex items-center justify-center gap-1.5">
-                <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Chat de Voz</span>
+              <div className="px-3">
+                <div className="font-mono-num font-bold text-emerald-400 text-sm">20s Compra</div>
+                <div className="text-slate-400 text-[11px]">Entrenamiento Libre</div>
               </div>
             </motion.div>
 
@@ -158,10 +180,10 @@ export function IntroSplash({ onFinish }: IntroSplashProps) {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.65 }}
-              className="w-full max-w-sm mt-8"
+              transition={{ delay: 0.45 }}
+              className="w-full max-w-md mt-8"
             >
-              <div className="h-2 bg-[#121721] rounded-full overflow-hidden border border-white/10">
+              <div className="h-1.5 bg-[#121721] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-[width] duration-75"
                   style={{ width: `${Math.round(progress)}%` }}
@@ -176,7 +198,7 @@ export function IntroSplash({ onFinish }: IntroSplashProps) {
 
           <button
             onClick={handleSkip}
-            className="absolute bottom-8 right-8 px-4 py-2 rounded-lg bg-[#121721] hover:bg-[#1A2130] border border-white/15 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition-colors"
+            className="absolute bottom-7 right-7 px-4 py-2 rounded-lg bg-[#121721] hover:bg-[#1A2130] border border-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition-colors"
           >
             <span>Saltar intro</span>
             <ChevronRight className="w-4 h-4" />

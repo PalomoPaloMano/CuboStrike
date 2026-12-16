@@ -126,14 +126,16 @@ export function attachFirstPersonHands(
     weaponId === 'knife' ||
     weaponId === 'butterfly' ||
     weaponId === 'm9bayonet' ||
-    weaponId === 'talon';
+    weaponId === 'talon' ||
+    weaponId === 'stiletto';
   const isGrenade = weaponId === 'he' || weaponId === 'smoke' || weaponId === 'flash';
   const isPistol =
     weaponId === 'usp' ||
     weaponId === 'glock' ||
     weaponId === 'cz75' ||
     weaponId === 'deagle' ||
-    weaponId === 'fiveseven';
+    weaponId === 'fiveseven' ||
+    weaponId === 'r8';
 
   if (weaponId === 'dualies') {
     buildArticulatedHand(group, 'right', 0.0, -0.075, 0.085, matGlove, matGloveSec, matGloveAcc, matSleeve, matSkin, 'grip', -0.16, 0, 0);
@@ -233,10 +235,17 @@ export function attachFirstPersonHands(
     supportX = -0.044;
     supportY = -0.042;
     supportZ = weaponId === 'mac10' ? -0.15 : -0.235;
-  } else if (weaponId === 'nova' || weaponId === 'xm1014') {
+  } else if (weaponId === 'nova' || weaponId === 'xm1014' || weaponId === 'mag7') {
     supportX = -0.048;
     supportY = -0.048;
-    supportZ = -0.275;
+    supportZ = weaponId === 'mag7' ? -0.22 : -0.275;
+  } else if (weaponId === 'vector') {
+    rightY = -0.088;
+    rightZ = 0.095;
+    rightRotX = -0.22;
+    supportX = -0.044;
+    supportY = -0.048;
+    supportZ = -0.19;
   } else if (weaponId === 'm249' || weaponId === 'negev') {
     rightY = -0.105;
     rightZ = 0.12;
@@ -268,20 +277,24 @@ export function buildWeaponMesh(
 
   switch (weaponId) {
     case 'ak47': {
-      // Receiver + dust cover + ejection port
-      addBox(g, 0.076, 0.095, 0.44, 0, 0.005, 0.02, matPrimary);
-      addBox(g, 0.064, 0.032, 0.36, 0, 0.06, 0.02, matDarkSteel);
+      // Stamped receiver + ribbed dust cover + ejection port + cleaning rod
+      addBox(g, 0.078, 0.095, 0.44, 0, 0.005, 0.02, matPrimary);
+      addBox(g, 0.066, 0.032, 0.36, 0, 0.06, 0.02, matDarkSteel);
+      addBox(g, 0.018, 0.018, 0.24, -0.042, 0.012, -0.02, matAccent); // Side dovetail rail
       addBox(g, 0.014, 0.025, 0.12, 0.038, 0.025, -0.04, matGunmetal); // Ejection port & charging handle
       addBox(g, 0.035, 0.018, 0.02, 0.05, 0.025, -0.06, matDarkSteel);
-      // Handguard + gas tube
-      addBox(g, 0.066, 0.074, 0.24, 0, -0.005, -0.32, matSecondary);
+      // Handguard + upper gas tube + cleaning rod
+      addBox(g, 0.068, 0.074, 0.24, 0, -0.005, -0.32, matSecondary);
+      addBox(g, 0.072, 0.014, 0.18, 0, 0.015, -0.32, matDarkSteel); // Heat slots
       addBox(g, 0.034, 0.034, 0.22, 0, 0.046, -0.31, matPrimary);
-      // Barrel + muzzle brake + front sight post
-      addBox(g, 0.032, 0.032, 0.34, 0, 0.02, -0.56, matDarkSteel);
-      addBox(g, 0.042, 0.042, 0.06, 0, 0.02, -0.73, matAccent);
+      addBox(g, 0.014, 0.014, 0.36, 0, -0.016, -0.5, matGunmetal); // Cleaning rod
+      // Barrel + slanted muzzle brake + gas block + front/rear sights
+      addBox(g, 0.032, 0.032, 0.36, 0, 0.02, -0.57, matDarkSteel);
+      addBox(g, 0.038, 0.046, 0.04, 0, 0.032, -0.46, matGunmetal); // Gas block
+      addBox(g, 0.044, 0.044, 0.065, 0, 0.02, -0.74, matAccent, 0.15, 0, 0);
       addBox(g, 0.016, 0.045, 0.022, 0, 0.056, -0.66, matDarkSteel);
-      addBox(g, 0.024, 0.022, 0.03, 0, 0.08, -0.12, matDarkSteel); // Rear sight
-      // Angled wood/skin stock + buttpad
+      addBox(g, 0.024, 0.022, 0.035, 0, 0.08, -0.14, matDarkSteel);
+      // Angled wood/skin stock + sling swivel + rubber buttpad
       addBox(g, 0.056, 0.088, 0.26, 0, -0.025, 0.36, matSecondary, 0.08, 0, 0);
       addBox(g, 0.06, 0.105, 0.03, 0, -0.035, 0.49, matDarkSteel);
       // Pistol grip + trigger guard
@@ -295,23 +308,25 @@ export function buildWeaponMesh(
     }
 
     case 'm4a1': {
-      // Upper/Lower Receiver + carry rail
+      // Upper/Lower Receiver + forward assist + picatinny top rail
       addBox(g, 0.074, 0.095, 0.4, 0, 0.005, 0.02, matPrimary);
-      addBox(g, 0.044, 0.018, 0.38, 0, 0.06, -0.04, matDarkSteel); // Picatinny top rail
+      addBox(g, 0.022, 0.026, 0.05, 0.042, 0.02, 0.1, matGunmetal); // Forward assist
+      addBox(g, 0.044, 0.018, 0.4, 0, 0.06, -0.04, matDarkSteel); // Picatinny top rail
       addBox(g, 0.068, 0.078, 0.28, 0, 0.008, -0.31, matSecondary); // Quad rail shroud
-      // Cooling vents along rail
+      // Cooling vents & side rail covers
       for (let i = 0; i < 4; i++) {
-        addBox(g, 0.074, 0.016, 0.028, 0, 0.01, -0.21 - i * 0.06, matDarkSteel);
+        addBox(g, 0.076, 0.016, 0.028, 0, 0.01, -0.21 - i * 0.06, matDarkSteel);
       }
-      // Baffled Suppressor
+      // Baffled Suppressor with collar rings
       addBox(g, 0.052, 0.052, 0.27, 0, 0.012, -0.58, matAccent);
       addBox(g, 0.058, 0.058, 0.03, 0, 0.012, -0.46, matDarkSteel);
+      addBox(g, 0.056, 0.056, 0.02, 0, 0.012, -0.68, matDarkSteel);
       // Buffer tube & adjustable crane stock
       addBox(g, 0.042, 0.042, 0.2, 0, 0.015, 0.31, matDarkSteel);
-      addBox(g, 0.058, 0.095, 0.16, 0, -0.01, 0.39, matSecondary);
+      addBox(g, 0.06, 0.098, 0.16, 0, -0.01, 0.39, matSecondary);
       // Holographic optic with glowing red dot
-      addBox(g, 0.044, 0.052, 0.12, 0, 0.088, 0.0, matDarkSteel);
-      addBox(g, 0.032, 0.032, 0.02, 0, 0.092, -0.05, matOpticGlass);
+      addBox(g, 0.046, 0.054, 0.125, 0, 0.088, 0.0, matDarkSteel);
+      addBox(g, 0.034, 0.034, 0.02, 0, 0.092, -0.05, matOpticGlass);
       addBox(g, 0.008, 0.008, 0.01, 0, 0.092, -0.04, matRedDot);
       // Grip, trigger guard, STANAG mag
       addBox(g, 0.046, 0.14, 0.065, 0, -0.1, 0.11, matSecondary, -0.22, 0, 0);
@@ -366,20 +381,24 @@ export function buildWeaponMesh(
     }
 
     case 'awp': {
-      // Heavy thumbhole sniper chassis
+      // Heavy thumbhole sniper chassis + adjustable cheek rest
       addBox(g, 0.086, 0.11, 0.68, 0, -0.005, 0.04, matPrimary);
       addBox(g, 0.074, 0.085, 0.28, 0, -0.015, 0.44, matPrimary);
+      addBox(g, 0.064, 0.026, 0.16, 0, 0.04, 0.42, matDarkSteel); // Cheek riser
       addBox(g, 0.078, 0.11, 0.04, 0, -0.02, 0.58, matDarkSteel); // Rubber buttpad
-      // Free-floating heavy fluted barrel + chunky muzzle brake
+      // Bolt action handle + fluted heavy barrel + chunky muzzle brake
+      addBox(g, 0.04, 0.018, 0.018, 0.055, 0.036, 0.08, matGunmetal);
+      addBox(g, 0.024, 0.024, 0.024, 0.075, 0.036, 0.08, matAccent);
       addBox(g, 0.038, 0.038, 0.62, 0, 0.032, -0.58, matDarkSteel);
       addBox(g, 0.056, 0.048, 0.09, 0, 0.032, -0.9, matAccent);
       // Bipod legs folded forward
       addBox(g, 0.02, 0.02, 0.24, -0.045, -0.045, -0.38, matDarkSteel);
       addBox(g, 0.02, 0.02, 0.24, 0.045, -0.045, -0.38, matDarkSteel);
-      // Scope rings + long optic tube + objective/ocular bells + emerald lens
+      // Scope rings + turrets + long optic tube + objective/ocular bells + emerald lens
       addBox(g, 0.035, 0.045, 0.03, 0, 0.07, -0.12, matDarkSteel);
       addBox(g, 0.035, 0.045, 0.03, 0, 0.07, 0.08, matDarkSteel);
       addBox(g, 0.056, 0.056, 0.34, 0, 0.11, -0.02, matAccent);
+      addBox(g, 0.026, 0.024, 0.026, 0, 0.145, -0.02, matGunmetal); // Elevation turret
       addBox(g, 0.076, 0.076, 0.08, 0, 0.11, -0.2, matSecondary);
       addBox(g, 0.068, 0.068, 0.06, 0, 0.11, 0.16, matDarkSteel);
       addBox(g, 0.058, 0.058, 0.015, 0, 0.11, -0.24, matOpticGlass);
@@ -534,12 +553,62 @@ export function buildWeaponMesh(
 
     case 'deagle': {
       addBox(g, 0.058, 0.078, 0.32, 0, 0.025, -0.05, matPrimary); // Heavy polygonal slide
-      addBox(g, 0.042, 0.022, 0.24, 0, 0.068, -0.06, matAccent); // Top rib
+      addBox(g, 0.042, 0.022, 0.26, 0, 0.068, -0.06, matAccent); // Vented top rib
+      addBox(g, 0.022, 0.02, 0.02, 0, 0.038, 0.115, matGunmetal); // Spur hammer
       addBox(g, 0.048, 0.045, 0.24, 0, -0.018, -0.01, matSecondary); // Frame
       addBox(g, 0.046, 0.15, 0.076, 0, -0.105, 0.085, matDarkSteel, -0.24, 0, 0); // Rubber grip
+      addBox(g, 0.052, 0.018, 0.082, 0, -0.175, 0.105, matAccent, -0.24, 0, 0); // Magwell basepad
       addBox(g, 0.02, 0.04, 0.06, 0, -0.055, 0.01, matDarkSteel); // Trigger guard
       addBox(g, 0.016, 0.025, 0.02, 0, 0.082, -0.19, matRedDot); // High-vis front sight
       addBox(g, 0.03, 0.025, 0.025, 0, 0.078, 0.09, matDarkSteel); // Rear sight
+      break;
+    }
+
+    case 'r8': {
+      // Heavy R8 tactical revolver with 8-shot fluted cylinder & underlug picatinny rail
+      addBox(g, 0.052, 0.062, 0.26, 0, 0.032, -0.09, matPrimary); // Heavy shrouded barrel
+      addBox(g, 0.034, 0.016, 0.14, 0, -0.008, -0.15, matDarkSteel); // Underlug rail
+      addBox(g, 0.074, 0.074, 0.095, 0, 0.026, 0.02, matAccent); // 8-shot revolving cylinder
+      addBox(g, 0.044, 0.055, 0.14, 0, 0.012, 0.075, matSecondary); // Revolver frame
+      addBox(g, 0.022, 0.024, 0.024, 0, 0.055, 0.12, matGunmetal); // Hammer spur
+      addBox(g, 0.046, 0.145, 0.064, 0, -0.092, 0.105, matDarkSteel, -0.32, 0, 0); // Contoured grip
+      addBox(g, 0.02, 0.038, 0.055, 0, -0.045, 0.03, matDarkSteel); // Trigger guard
+      addBox(g, 0.016, 0.022, 0.02, 0, 0.072, -0.2, matRedDot);
+      break;
+    }
+
+    case 'vector': {
+      // Iconic Super V futuristic angled Kriss Vector chassis
+      addBox(g, 0.068, 0.088, 0.38, 0, 0.018, -0.01, matPrimary); // Upper receiver
+      addBox(g, 0.042, 0.02, 0.36, 0, 0.068, -0.02, matDarkSteel); // Full picatinny top rail
+      addBox(g, 0.064, 0.11, 0.14, 0, -0.07, -0.11, matSecondary, 0.18, 0, 0); // Angled Super V magwell!
+      addBox(g, 0.04, 0.21, 0.056, 0, -0.14, -0.15, matAccent, 0.18, 0, 0); // Extended 33rd Glock stick mag
+      addBox(g, 0.038, 0.038, 0.18, 0, 0.012, -0.25, matDarkSteel); // Shrouded barrel
+      addBox(g, 0.048, 0.135, 0.064, 0, -0.095, 0.095, matDarkSteel, -0.24, 0, 0); // High-mounted grip
+      addBox(g, 0.05, 0.085, 0.23, 0, -0.005, 0.29, matSecondary); // Folding skeletal stock
+      addBox(g, 0.042, 0.046, 0.09, 0, 0.094, -0.01, matDarkSteel); // Reflex holo optic
+      addBox(g, 0.016, 0.016, 0.01, 0, 0.096, -0.05, matOpticGlass);
+      break;
+    }
+
+    case 'mag7': {
+      // Chunky boxy CQB MAG-7 shotgun with magazine inside grip
+      addBox(g, 0.084, 0.105, 0.42, 0, 0.008, -0.02, matPrimary);
+      addBox(g, 0.052, 0.048, 0.22, 0, 0.025, -0.32, matDarkSteel); // Heavy short barrel
+      addBox(g, 0.072, 0.068, 0.2, 0, -0.02, -0.25, matSecondary); // Chunky pump forend
+      addBox(g, 0.054, 0.155, 0.082, 0, -0.105, 0.095, matAccent, -0.16, 0, 0); // Wide box-mag grip!
+      addBox(g, 0.038, 0.02, 0.34, 0, 0.068, -0.02, matDarkSteel); // Top rail
+      addBox(g, 0.058, 0.095, 0.22, 0, -0.012, 0.29, matDarkSteel); // Stubby stock
+      break;
+    }
+
+    case 'stiletto': {
+      // Sleek Italian Stiletto switchblade: slim bolsters, slim wooden/skin scales & narrow stiletto blade
+      addBox(g, 0.022, 0.032, 0.155, 0, 0, 0.082, matSecondary);
+      addBox(g, 0.028, 0.038, 0.026, 0, 0, 0.165, matAccent); // Pommel bolster
+      addBox(g, 0.034, 0.068, 0.018, 0, 0.004, 0.002, matDarkSteel); // S-guard bolster
+      addBox(g, 0.01, 0.026, 0.28, 0, 0.012, -0.145, matPrimary); // Needle-point stiletto blade
+      addBox(g, 0.008, 0.018, 0.075, 0, 0.014, -0.305, matAccent, -0.15, 0, 0); // Tapered tip
       break;
     }
 
