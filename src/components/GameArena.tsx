@@ -43,7 +43,7 @@ import {
   type ControlsSettings,
   type MobileControlId,
 } from '../client/controlsConfig';
-import { shouldShowMobileHud, useDeviceProfile } from '../client/deviceInfo';
+import { shouldShowMobileHud, useDeviceProfile, triggerAndroidHaptic } from '../client/deviceInfo';
 import { getBlockMaterial, createSiteDecalTexture } from '../client/voxelMaterials';
 import {
   buildC4BombMesh,
@@ -1079,6 +1079,7 @@ export function GameArena({
           const killed = Boolean(msg.killed);
           const dmgVal = Number(msg.damage) || 0;
           audioFX.playHitmarker(hs);
+          triggerAndroidHaptic(killed ? 70 : hs ? 55 : 30);
           setHitMarker(hs ? 'head' : 'body');
           if (dmgVal > 0) {
             setHitDamageBadge({ amount: dmgVal, head: hs });

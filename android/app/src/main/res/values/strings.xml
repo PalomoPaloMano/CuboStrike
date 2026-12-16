@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">CuboStrike</string>
+    <string name="exit_confirm_title">¿Salir de CuboStrike?</string>
+    <string name="exit_confirm_msg">¿Deseas cerrar el juego o volver a la partida?</string>
+    <string name="action_resume">Continuar</string>
+    <string name="action_exit">Salir</string>
+</resources>

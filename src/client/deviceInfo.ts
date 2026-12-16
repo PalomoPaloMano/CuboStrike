@@ -24,7 +24,22 @@ export interface DeviceProfile {
   viewportHeight: number;
   performanceTier: DevicePerformanceTier;
   isHybridTouchPC: boolean;
+  isNativeAndroidApp: boolean;
   label: string;
+}
+
+export function triggerAndroidHaptic(ms: number = 35) {
+  if (typeof window === 'undefined') return;
+  try {
+    const androidBridge = (window as unknown as { AndroidApp?: { vibrate?: (d: number) => void } }).AndroidApp;
+    if (androidBridge?.vibrate) {
+      androidBridge.vibrate(ms);
+      return;
+    }
+    if (navigator.vibrate) {
+      navigator.vibrate(ms);
+    }
+  } catch {}
 }
 
 function detectOS(ua: string, platform: string, maxTouchPoints: number): DeviceOS {
@@ -61,6 +76,7 @@ export function detectDeviceProfile(lastPointerInput?: 'touch' | 'mouse'): Devic
       viewportHeight: 720,
       performanceTier: 'high',
       isHybridTouchPC: false,
+      isNativeAndroidApp: false,
       label: 'PC · Escritorio',
     };
   }
@@ -114,8 +130,14 @@ export function detectDeviceProfile(lastPointerInput?: 'touch' | 'mouse'): Devic
     performanceTier = 'balanced';
   }
 
+  const isNativeAndroidApp =
+    Boolean((window as unknown as { AndroidApp?: unknown }).AndroidApp) ||
+    /CuboStrikeAndroidApp/i.test(ua);
+
   const formLabel =
-    formFactor === 'mobile'
+    isNativeAndroidApp
+      ? 'Android App'
+      : formFactor === 'mobile'
       ? 'Móvil'
       : formFactor === 'tablet'
       ? 'Tablet'
@@ -135,7 +157,8 @@ export function detectDeviceProfile(lastPointerInput?: 'touch' | 'mouse'): Devic
     viewportHeight: vh,
     performanceTier,
     isHybridTouchPC,
-    label: os === 'Desconocido' ? formLabel : `${formLabel} · ${os}`,
+    isNativeAndroidApp,
+    label: isNativeAndroidApp ? 'CuboStrike · Android APK' : os === 'Desconocido' ? formLabel : `${formLabel} · ${os}`,
   };
 }
 
