@@ -15,6 +15,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -27,6 +28,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.webkit.WebViewAssetLoader;
 
 import java.io.InputStream;
 
@@ -34,12 +36,29 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "CuboStrike";
 
+    private static final String LOCAL_HOST =
+        "appassets.androidplatform.net";
+
+    private static final String LOCAL_URL =
+        "https://appassets.androidplatform.net/index.html";
+
+    private static final String SERVER_HOST =
+        "ais-dev-xz4lr66duwjyujtjjigrf5-1040931664511.europe-west2.run.app";
+
+    private static final String SERVER_URL =
+        "https://" + SERVER_HOST;
+
     private WebView webView;
     private Vibrator vibrator;
     private boolean startupFailed = false;
 
     private ValueCallback<Uri[]> fileUploadCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
+
+    private PermissionRequest pendingMicRequest;
+
+    private final StringBuilder jsErrors =
+        new StringBuilder();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,6 +84,15 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isTrustedOrigin(Uri uri) {
+        if (uri == null) return false;
+
+        return "https".equals(uri.getScheme())
+            && (LOCAL_HOST.equals(uri.getHost())
+            || SERVER_HOST.equals(uri.getHost()))
+            && (uri.getPort() == -1 || uri.getPort() == 443);
+    }
+
     private void showStartupError(Throwable error) {
         startupFailed = true;
 
@@ -75,14 +103,18 @@ public class MainActivity extends AppCompatActivity {
         text.setText(
             "CUBOSTRIKE - ERROR DE INICIO\n\n"
             + Log.getStackTraceString(error)
+            + "\n\nERRORES JAVASCRIPT:\n"
+            + jsErrors.toString()
         );
 
         text.setTextColor(Color.WHITE);
         text.setBackgroundColor(Color.BLACK);
         text.setTextSize(14);
         text.setPadding(24, 24, 24, 24);
+        text.setTextIsSelectable(true);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.BLACK);
         scroll.addView(text);
 
         setContentView(scroll);
@@ -94,8 +126,8 @@ public class MainActivity extends AppCompatActivity {
             result -> {
                 if (fileUploadCallback == null) return;
 
-                Uri[] results = WebChromeClient.FileChooserParams
-                    .parseResult(
+                Uri[] results =
+                    WebChromeClient.FileChooserParams.parseResult(
                         result.getResultCode(),
                         result.getData()
                     );
@@ -110,6 +142,7 @@ public class MainActivity extends AppCompatActivity {
         if (startupFailed) return;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+
             WindowInsetsController controller =
                 getWindow().getInsetsController();
 
@@ -124,7 +157,9 @@ public class MainActivity extends AppCompatActivity {
                     .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 );
             }
+
         } else {
+
             getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -137,6 +172,8 @@ public class MainActivity extends AppCompatActivity {
     private void setupWebView() {
 
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.rgb(11, 14, 20));
+
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -144,9 +181,12 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(true);
+
+        settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+
         settings.setMediaPlaybackRequiresUserGesture(false);
+
         settings.setMixedContentMode(
             WebSettings.MIXED_CONTENT_NEVER_ALLOW
         );
@@ -164,6 +204,19 @@ public class MainActivity extends AppCompatActivity {
             + " CuboStrikeAndroidApp/1.0.0"
         );
 
+        final WebViewAssetLoader.AssetsPathHandler assetsHandler =
+            new WebViewAssetLoader.AssetsPathHandler(this);
+
+        final WebViewAssetLoader assetLoader =
+            new WebViewAssetLoader.Builder()
+                .addPathHandler(
+                    "/",
+                    path -> assetsHandler.handle(
+                        "public/" + path
+                    )
+                )
+                .build();
+
         webView.addJavascriptInterface(
             new WebAppInterface(),
             "AndroidApp"
@@ -176,18 +229,14 @@ public class MainActivity extends AppCompatActivity {
                 PermissionRequest request
             ) {
                 runOnUiThread(() -> {
-                    String origin = request.getOrigin().toString();
 
-                    if (!origin.equals(
-                        "https://ais-dev-xz4lr66duwjyujtjjigrf5-1040931664511.europe-west2.run.app"
-                    ) && !origin.equals(
-                        "https://ais-dev-xz4lr66duwjyujtjjigrf5-1040931664511.europe-west2.run.app/"
-                    )) {
+                    if (!isTrustedOrigin(request.getOrigin())) {
                         request.deny();
                         return;
                     }
 
                     for (String resource : request.getResources()) {
+
                         if (PermissionRequest.RESOURCE_AUDIO_CAPTURE
                             .equals(resource)) {
 
@@ -201,7 +250,12 @@ public class MainActivity extends AppCompatActivity {
                                 });
 
                             } else {
-                                request.deny();
+
+                                if (pendingMicRequest != null) {
+                                    pendingMicRequest.deny();
+                                }
+
+                                pendingMicRequest = request;
 
                                 requestPermissions(
                                     new String[]{
@@ -210,6 +264,7 @@ public class MainActivity extends AppCompatActivity {
                                     101
                                 );
                             }
+
                             return;
                         }
                     }
@@ -219,11 +274,21 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPermissionRequestCanceled(
+                PermissionRequest request
+            ) {
+                if (pendingMicRequest == request) {
+                    pendingMicRequest = null;
+                }
+            }
+
+            @Override
             public boolean onShowFileChooser(
                 WebView view,
                 ValueCallback<Uri[]> callback,
                 FileChooserParams params
             ) {
+
                 if (fileUploadCallback != null) {
                     fileUploadCallback.onReceiveValue(null);
                 }
@@ -248,15 +313,36 @@ public class MainActivity extends AppCompatActivity {
                     return true;
 
                 } catch (Exception e) {
+
                     fileUploadCallback.onReceiveValue(null);
                     fileUploadCallback = null;
-                    return false;
+
+                    return true;
                 }
             }
 
             @Override
-            public boolean onConsoleMessage(ConsoleMessage message) {
-                Log.d(TAG, message.message());
+            public boolean onConsoleMessage(
+                ConsoleMessage message
+            ) {
+
+                Log.d(
+                    TAG,
+                    message.message()
+                    + " Line: " + message.lineNumber()
+                );
+
+                if (message.messageLevel()
+                    == ConsoleMessage.MessageLevel.ERROR) {
+
+                    if (jsErrors.length() < 12000) {
+                        jsErrors.append(message.message())
+                            .append("\nLinea: ")
+                            .append(message.lineNumber())
+                            .append("\n\n");
+                    }
+                }
+
                 return true;
             }
         });
@@ -264,31 +350,37 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebViewClient(new WebViewClient() {
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(
+                WebView view,
+                WebResourceRequest request
+            ) {
+
+                return assetLoader.shouldInterceptRequest(
+                    request.getUrl()
+                );
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(
                 WebView view,
                 WebResourceRequest request
             ) {
+
                 Uri uri = request.getUrl();
 
-                String host = uri.getHost();
+                if (isTrustedOrigin(uri)) {
+                    return false;
+                }
+
+                if (!request.isForMainFrame()) {
+                    return true;
+                }
+
                 String scheme = uri.getScheme();
 
                 if ("https".equals(scheme)
-                    && "ais-dev-xz4lr66duwjyujtjjigrf5-1040931664511.europe-west2.run.app"
-                    .equals(host)) {
-                    return false;
-                }
-
-                if ("file".equals(scheme)
-                    && uri.toString().startsWith(
-                        "file:///android_asset/public/"
-                    )) {
-                    return false;
-                }
-
-                if (request.isForMainFrame()
-                    && ("https".equals(scheme)
-                    || "http".equals(scheme))) {
+                    || "http".equals(scheme)
+                    || "whatsapp".equals(scheme)) {
 
                     try {
                         startActivity(
@@ -303,16 +395,78 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageFinished(
+                WebView view,
+                String url
+            ) {
+
+                super.onPageFinished(view, url);
+
+                view.postDelayed(() -> {
+
+                    if (webView != view || startupFailed) {
+                        return;
+                    }
+
+                    view.evaluateJavascript(
+                        "(function(){"
+                        + "var root=document.getElementById('root');"
+                        + "return root ? root.childElementCount : -1;"
+                        + "})()",
+                        result -> {
+
+                            if ("0".equals(result)
+                                && !startupFailed) {
+
+                                showStartupError(
+                                    new Exception(
+                                        "React no ha cargado el menu."
+                                        + "\nURL: " + url
+                                        + "\nComprueba los errores JavaScript."
+                                    )
+                                );
+                            }
+                        }
+                    );
+
+                }, 20000);
+            }
+
+            @Override
             public void onReceivedError(
                 WebView view,
                 WebResourceRequest request,
                 WebResourceError error
             ) {
+
                 if (request.isForMainFrame()) {
+
                     showStartupError(
                         new Exception(
                             "Error WebView: "
                             + error.getDescription()
+                            + "\nURL: "
+                            + request.getUrl()
+                        )
+                    );
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(
+                WebView view,
+                WebResourceRequest request,
+                WebResourceResponse response
+            ) {
+
+                if (request.isForMainFrame()) {
+
+                    showStartupError(
+                        new Exception(
+                            "Error HTTP: "
+                            + response.getStatusCode()
+                            + "\nURL: "
+                            + request.getUrl()
                         )
                     );
                 }
@@ -323,8 +477,10 @@ public class MainActivity extends AppCompatActivity {
                 WebView view,
                 RenderProcessGoneDetail detail
             ) {
-                if (view.getParent() instanceof android.view.ViewGroup) {
-                    ((android.view.ViewGroup) view.getParent())
+
+                if (view.getParent() instanceof ViewGroup) {
+
+                    ((ViewGroup) view.getParent())
                         .removeView(view);
                 }
 
@@ -334,7 +490,7 @@ public class MainActivity extends AppCompatActivity {
                 showStartupError(
                     new Exception(
                         "El proceso de WebView se ha cerrado."
-                        + " Crash: " + detail.didCrash()
+                        + "\nCrash: " + detail.didCrash()
                     )
                 );
 
@@ -346,26 +502,60 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadGame() {
+
         try (InputStream input =
                  getAssets().open("public/index.html")) {
 
-            webView.loadUrl(
-                "file:///android_asset/public/index.html"
+            Log.i(TAG, "Loading local HTTPS game");
+
+            webView.loadUrl(LOCAL_URL);
+
+        } catch (Exception e) {
+
+            showStartupError(
+                new Exception(
+                    "No se encuentra public/index.html dentro del APK.",
+                    e
+                )
             );
-
-            return;
-
-        } catch (Exception ignored) {
-            Log.i(TAG, "Loading online game");
         }
+    }
 
-        webView.loadUrl(
-            "https://ais-dev-xz4lr66duwjyujtjjigrf5-1040931664511.europe-west2.run.app"
+    @Override
+    public void onRequestPermissionsResult(
+        int requestCode,
+        String[] permissions,
+        int[] grantResults
+    ) {
+
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
         );
+
+        if (requestCode == 101
+            && pendingMicRequest != null) {
+
+            if (grantResults.length > 0
+                && grantResults[0]
+                    == PackageManager.PERMISSION_GRANTED) {
+
+                pendingMicRequest.grant(new String[]{
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                });
+
+            } else {
+                pendingMicRequest.deny();
+            }
+
+            pendingMicRequest = null;
+        }
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
+
         super.onWindowFocusChanged(hasFocus);
 
         if (hasFocus && !startupFailed) {
@@ -375,6 +565,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onResume() {
+
         super.onResume();
 
         if (webView != null && !startupFailed) {
@@ -384,6 +575,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+
         if (webView != null) {
             webView.onPause();
         }
@@ -393,7 +585,24 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+
+        if (pendingMicRequest != null) {
+            pendingMicRequest.deny();
+            pendingMicRequest = null;
+        }
+
+        if (fileUploadCallback != null) {
+            fileUploadCallback.onReceiveValue(null);
+            fileUploadCallback = null;
+        }
+
         if (webView != null) {
+
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent())
+                    .removeView(webView);
+            }
+
             webView.destroy();
             webView = null;
         }
@@ -403,6 +612,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+
         if (startupFailed) {
             finish();
             return;
@@ -436,6 +646,7 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void vibrate(long milliseconds) {
+
             if (vibrator == null || !vibrator.hasVibrator()) {
                 return;
             }
@@ -446,12 +657,14 @@ public class MainActivity extends AppCompatActivity {
             );
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
                 vibrator.vibrate(
                     VibrationEffect.createOneShot(
                         duration,
                         VibrationEffect.DEFAULT_AMPLITUDE
                     )
                 );
+
             } else {
                 vibrator.vibrate(duration);
             }
@@ -459,12 +672,17 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void keepScreenOn(boolean keep) {
+
             runOnUiThread(() -> {
+
                 if (keep) {
+
                     getWindow().addFlags(
                         WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     );
+
                 } else {
+
                     getWindow().clearFlags(
                         WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     );
@@ -474,8 +692,11 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void shareText(String title, String text) {
+
             runOnUiThread(() -> {
+
                 Intent intent = new Intent(Intent.ACTION_SEND);
+
                 intent.setType("text/plain");
                 intent.putExtra(Intent.EXTRA_TEXT, text);
 
@@ -485,4 +706,4 @@ public class MainActivity extends AppCompatActivity {
             });
         }
     }
-        }
+}
